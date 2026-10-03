@@ -92,7 +92,9 @@ branch must not be merged as a GPU capability claim. See
 ## 2026-10-04 runtime stabilization audit and CPU handoff
 
 Commit `e2fe6c7` (explicit CPU-only ggml device list) passed Android CI run
-`37137362566`. A signed, CPU-only release build from the same commit passed
+`37137362566`. The subsequent GGUF-template guard commit `19250c1` and OCR
+audit update `8d22021` passed every PR #39 check, including the Android build,
+in run `37157910915`. A signed, CPU-only release build from `e2fe6c7` passed
 workflow-dispatch run `37156520247`; its artifact is `lai-release-413`.
 The owner deferred the artifact handoff, so it has **not** been installed or
 device-tested. Release 411's incoherent responses remain the last observed
