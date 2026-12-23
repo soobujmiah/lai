@@ -210,7 +210,35 @@ dark/light themes, TalkBack labels on navigation and icon buttons.
 | CI run 51344375289 (UI redesign): policy, Kotlin/C++/APK, unit tests, lint, debug + release APK | PASS |
 | Any physical-device measurement (speed, memory, thermal, battery, offline) | INCONCLUSIVE — no device access |
 
-## 6. Knowledge Return Review (for SKB — BLOCKED, not written)
+## 6. Release readiness (Phase 5)
+
+Verdict: **not ready for a stable release** — build quality is good, but the gates that matter to
+users are unverified on hardware.
+
+| Check | Status | Note |
+|---|---|---|
+| Build reproducibility | PASS | Pinned toolchain (Gradle 9.6.0, NDK 27.0.12077973, CMake, llama.cpp `ad1de39e`) built twice from this branch. |
+| Dependency integrity | PASS (with caveat) | Versions pinned in the catalog; OCR data and SDK fetches pinned by SHA; no Gradle dependency verification metadata (P2-16). Dependabot PR #57 fails CI on `main`. |
+| Version consistency | PASS (by design) | `versionCode` = CI run number (monotonic); release `versionName` = tag or `0.1.<run>`; debug `0.6.<run>`. README no longer claims a different current version. |
+| Security posture | PASS for reviewed scope | P0/P1 fixes above; zero-egress boundary intact. |
+| Documentation accuracy | PASS for touched areas | README status corrected; older narrative docs still contain historical claims marked as history. |
+| Feature completeness | FAIL | CPU reply correctness on the current build is unverified since the October incoherent-reply report; OCR quality has no real-image result; accelerators not qualified. |
+| Installation / upgrade | INCONCLUSIVE | Release APKs from non-tag builds use the deterministic test key (install over earlier test builds, not over production-signed v0.9.x). |
+| Crash and recovery | INCONCLUSIVE | Fixed code paths (thermal stuck state, JNI callback, registry backup) need device confirmation. |
+| Regression coverage | PARTIAL | JVM tests strong for policy/ledger/download rules; no instrumentation or UI tests (P2-12). |
+| Licensing | PASS with open item | Registers include llama.cpp, Tesseract4Android, models; Tesseract transitive notices (Leptonica, libjpeg, libpng) still flagged for review before production distribution. |
+
+Owner-operated validation steps (one at a time, in order):
+1. Install the release APK from the latest green Actions run of this branch (`lai-release-<run>`).
+2. Models → download or import the recommended Qwen model → Start. Expect "Ready" in Chat.
+3. Chat → send "হাই" and "আজকের আবহাওয়া কেমন হতে পারে, সহজভাবে বলো". Expect a coherent Bangla reply
+   (this closes the 2026-10-04 CPU acceptance gate if it passes).
+4. Settings → App language → switch Bangla/English; check every screen for mixed or clipped text.
+5. Settings → Theme → Light and Dark.
+6. Assist → turn on screen access → Read the screen; confirm readable text appears.
+7. Models → start a download, press Home, wait; confirm the progress notification and completion.
+
+## 7. Knowledge Return Review (for SKB — BLOCKED, not written)
 
 Candidate durable facts: privileged service now re-validates argv; download resume rules (exact
 Content-Range offset, staging discarded on integrity failure); thermal SEVERE stuck-state root cause;
