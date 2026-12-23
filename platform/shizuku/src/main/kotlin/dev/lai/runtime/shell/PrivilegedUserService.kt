@@ -3,7 +3,6 @@ package dev.lai.runtime.shell
 import android.content.Context
 import android.os.Binder
 import androidx.annotation.Keep
-import org.json.JSONObject
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -42,12 +41,14 @@ class PrivilegedUserService() : IPrivilegedService.Stub() {
         if (!completed) process.destroyForcibly()
         outThread.join(1_000)
         errThread.join(1_000)
-        return JSONObject()
-            .put("exitCode", if (completed) process.exitValue() else -1)
-            .put("stdout", stdout.value())
-            .put("stderr", stderr.value())
-            .put("timedOut", !completed)
-            .toString()
+        return ShellResultJson.encode(
+            ShellResult(
+                exitCode = if (completed) process.exitValue() else -1,
+                stdout = stdout.value(),
+                stderr = stderr.value(),
+                timedOut = !completed,
+            ),
+        )
     }
 
     override fun destroy() {

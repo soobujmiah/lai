@@ -45,6 +45,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -158,7 +159,7 @@ fun AppearanceSheet(state: MainUiState, viewModel: MainViewModel, onDismiss: () 
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Label(R.string.appearance_text_size, Modifier.weight(1f))
-                Text(percent(look.textScale), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(percent(look.textScale, LocalConfiguration.current.locales[0]), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             }
             Slider(
                 value = look.textScale,
@@ -276,8 +277,8 @@ private fun Hint(id: Int) {
     Text(stringResource(id), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
-private fun percent(scale: Float): String =
-    NumberFormat.getPercentInstance(Locale.getDefault()).format(scale.toDouble())
+private fun percent(scale: Float, locale: Locale): String =
+    NumberFormat.getPercentInstance(locale).format(scale.toDouble())
 
 private fun hueOf(argb: Long): Float {
     val c = Color(argb.toInt())

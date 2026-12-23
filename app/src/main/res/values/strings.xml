@@ -228,6 +228,10 @@
   <string name="section_advanced">Advanced</string>
   <string name="developer_mode">Developer mode</string>
   <string name="developer_mode_summary">Show technical runtime details and manual model setup.</string>
+  <string name="gpu_probe_run">Run GPU qualification probes</string>
+  <string name="gpu_probe_run_body">Diagnostic only: checks KGSL device access and vendor OpenCL compute. Never runs automatically and does not change inference.</string>
+  <string name="gpu_probe_running">Running GPU probes…</string>
+  <string name="gpu_probe_result">GPU qualification result</string>
   <string name="section_about">About</string>
   <string name="about_version">LAI version %1$s</string>
   <string name="about_body">A private, Bangla-first AI assistant that runs on your phone. Open source under the Apache 2.0 license.</string>
@@ -262,6 +266,8 @@
   <string name="notice_settings_reset">Default settings restored.</string>
   <string name="notice_language_unavailable">The language could not be changed on this phone.</string>
   <string name="notice_audit_unavailable">The action record is not available, so action suggestions stay off.</string>
+  <string name="notice_gpu_probe_done">GPU probes finished. See Developer mode for the JSON result.</string>
+  <string name="notice_gpu_probe_failed">GPU probes could not run because the native library is unavailable.</string>
   <string name="notice_audit_failed_disabled">Action suggestions were turned off because the action record failed its check.</string>
   <string name="notice_audit_completion_failed">The action ran, but its completion could not be recorded.</string>
   <string name="notice_denial_audit_failed">The action was not run, but the record could not be saved.</string>

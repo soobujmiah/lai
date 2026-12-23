@@ -68,6 +68,9 @@ Every phase requires architecture/interfaces/security/privacy/tests/limitations/
 
 - **Objective:** reliable model lifecycle and measured backend diversity.
 - **Current:** PARTIAL; CPU real, scheduler/contracts present, Vulkan/QNN absent.
+  2026-12-23 (issue #17): diagnostic KGSL/OpenCL probes implemented and runnable
+  from Developer mode (manual tap only); ggml-opencl remains dormant pending
+  owner-device probe evidence (`docs/device-results/2026-12-23-gpu-qualification-probes.md`).
 - **Target:** hardened streams/state, qualified Vulkan, later isolated licensed QNN, truthful fallback.
 - **Dependencies:** current CPU baseline, DeviceProfile, model metadata, licensing.
 - **Deliverables:** byte/deadline bounds, recoverable state, backend probes/adapters, benchmark evidence.

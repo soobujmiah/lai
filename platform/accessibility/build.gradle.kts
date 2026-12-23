@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace = "dev.lai.runtime.platform.accessibility"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig { minSdk = 28 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -17,4 +17,5 @@ dependencies {
     implementation(project(":core:contracts"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
+    testImplementation(libs.junit)
 }

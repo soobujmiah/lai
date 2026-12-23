@@ -28,6 +28,7 @@ add_library(
     opencl_backend.cpp
     hexagon_backend.cpp
     native_crash_handler.cpp
+    gpu_probes.cpp
 )
 
 target_include_directories(lai_runtime PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")

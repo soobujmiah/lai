@@ -50,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -370,7 +371,7 @@ private fun ModelCard(
                 if (activeHere) StatusPill(stringResource(R.string.model_active), Tone.POSITIVE)
                 else if (installed != null) StatusPill(stringResource(R.string.model_installed), Tone.NEUTRAL)
                 parameterBillions(model.displayName)?.let { value ->
-                    StatusPill(stringResource(R.string.model_params_short, localizedNumber(value)), Tone.NEUTRAL)
+                    StatusPill(stringResource(R.string.model_params_short, localizedNumber(value, LocalConfiguration.current.locales[0])), Tone.NEUTRAL)
                 }
                 quantizationBits(model.quantization)?.let { bits ->
                     StatusPill(stringResource(R.string.model_bits_short, bits), Tone.NEUTRAL)
@@ -429,7 +430,7 @@ private fun ModelFacts(model: ReviewedModel, developerMode: Boolean) {
     val processors = ProcessorClass.entries.filter { model.supports(it) }.map { stringResource(it.label) }
     val rows = buildList {
         parameterBillions(model.displayName)?.let {
-            add(stringResource(R.string.fact_parameters) to stringResource(R.string.model_params_long, localizedNumber(it)))
+            add(stringResource(R.string.fact_parameters) to stringResource(R.string.model_params_long, localizedNumber(it, LocalConfiguration.current.locales[0])))
         }
         quantizationBits(model.quantization)?.let {
             add(stringResource(R.string.fact_precision) to stringResource(R.string.model_bits_long, it))
@@ -550,16 +551,16 @@ private fun licenseLabel(license: String): String = when (license.lowercase()) {
 }
 
 /** Re-renders a plain decimal ("1.5") with the current locale's digits ("১.৫"). */
-private fun localizedNumber(value: String): String {
+private fun localizedNumber(value: String, locale: Locale): String {
     val number = value.toDoubleOrNull() ?: return value
     val decimals = value.substringAfter('.', "").length
-    return String.format(Locale.getDefault(), "%.${decimals}f", number)
+    return String.format(locale, "%.${decimals}f", number)
 }
 
 /** Human-readable size in the current locale's digits ("১.২ জিবি" / "1.2 GB"). */
 @Composable
 fun formatBytes(bytes: Long): String {
-    val locale = Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     return when {
         bytes >= 1_073_741_824L -> stringResource(R.string.size_gb, String.format(locale, "%.1f", bytes / 1_073_741_824.0))
         bytes >= 1_048_576L -> stringResource(R.string.size_mb, String.format(locale, "%.0f", bytes / 1_048_576.0))

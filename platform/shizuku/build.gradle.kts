@@ -1,10 +1,11 @@
 plugins {
     alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
     namespace = "dev.lai.runtime.platform.shizuku"
-    compileSdk = 36
+    compileSdk = 37
     defaultConfig {
         minSdk = 28
         consumerProguardFiles("consumer-rules.pro")
@@ -27,4 +28,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    implementation(libs.kotlinx.serialization.json)
+    testImplementation(libs.junit)
 }

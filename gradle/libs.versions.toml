@@ -1,13 +1,13 @@
 [versions]
 agp = "9.5.3"
 kotlin = "2.4.21"
-compose-bom = "2025.05.01"
-core-ktx = "1.16.0"
+compose-bom = "2026.06.00"
+core-ktx = "1.20.0"
 activity-compose = "1.10.1"
 lifecycle = "2.9.1"
 coroutines = "1.11.0"
 serialization = "1.12.0"
-okhttp = "5.4.0"
+okhttp = "5.5.1"
 work = "2.12.0"
 datastore = "1.1.7"
 shizuku = "13.1.5"
@@ -26,6 +26,7 @@ compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
+compose-material-icons-extended = { module = "androidx.compose.material:material-icons-extended" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }

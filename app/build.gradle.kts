@@ -22,14 +22,14 @@ val isProductionSigning = System.getenv("LAI_SIGNING_PRODUCTION") == "true"
 
 android {
     namespace = "dev.lai.runtime"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "dev.lai.runtime"
         minSdk = 28
         targetSdk = 36
         versionCode = (providers.gradleProperty("lai.versionCode").orNull ?: "1").toInt()
-        versionName = providers.gradleProperty("lai.versionName").orNull ?: "1.0.0"
+        versionName = providers.gradleProperty("lai.versionName").orNull ?: "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
         buildConfigField("boolean", "PRODUCTION_SIGNED", (hasReleaseSigning && isProductionSigning).toString())
@@ -137,6 +137,7 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
+    implementation(libs.compose.material.icons.extended)
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
 

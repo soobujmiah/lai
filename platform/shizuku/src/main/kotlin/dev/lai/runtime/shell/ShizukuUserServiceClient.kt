@@ -13,7 +13,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import org.json.JSONObject
 import rikka.shizuku.Shizuku
 
 internal class ShizukuUserServiceClient(context: Context) {
@@ -44,13 +43,7 @@ internal class ShizukuUserServiceClient(context: Context) {
     suspend fun execute(argv: List<String>, timeoutMs: Long): ShellResult = withContext(Dispatchers.IO) {
         val remote = connect()
         val response = remote.execute(argv.toTypedArray(), timeoutMs, OUTPUT_LIMIT)
-        val json = JSONObject(response)
-        ShellResult(
-            exitCode = json.getInt("exitCode"),
-            stdout = json.optString("stdout"),
-            stderr = json.optString("stderr"),
-            timedOut = json.optBoolean("timedOut"),
-        )
+        ShellResultJson.decode(response)
     }
 
     private suspend fun connect(): IPrivilegedService {

@@ -13,10 +13,7 @@ import dev.lai.runtime.shell.ShizukuState
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
@@ -54,44 +51,44 @@ class AgentRuntime(
 
         when (call.name) {
             "screen.snapshot" -> automation(call, AutomationCommand.Snapshot)
-            "screen.click" -> automation(call, AutomationCommand.Click(call.arguments.selector()))
+            "screen.click" -> automation(call, AutomationCommand.Click(ToolArguments.selector(call.arguments)))
             "screen.type" -> automation(
                 call,
                 AutomationCommand.SetText(
-                    selector = call.arguments.selector("selector"),
-                    text = call.arguments.string("text"),
+                    selector = ToolArguments.selector(call.arguments, "selector"),
+                    text = ToolArguments.string(call.arguments, "text"),
                     allowSensitiveInput = false,
                 ),
             )
             "screen.scroll" -> automation(
                 call,
                 AutomationCommand.Scroll(
-                    selector = call.arguments.takeIf { "selector" in it }?.selector("selector"),
-                    forward = call.arguments.boolean("forward") ?: true,
+                    selector = call.arguments.takeIf { "selector" in it }?.let { ToolArguments.selector(it, "selector") },
+                    forward = ToolArguments.boolean(call.arguments, "forward") ?: true,
                 ),
             )
             "system.global_action" -> automation(
                 call,
                 AutomationCommand.GlobalAction(
-                    GlobalActionType.valueOf(call.arguments.string("action").uppercase()),
+                    GlobalActionType.valueOf(ToolArguments.string(call.arguments, "action").uppercase()),
                 ),
             )
-            "app.launch" -> automation(call, AutomationCommand.LaunchApp(call.arguments.string("package")))
+            "app.launch" -> automation(call, AutomationCommand.LaunchApp(ToolArguments.string(call.arguments, "package")))
             "ocr.current_screen" -> runOcr(call)
             "shell.operation" -> runShell(call, userConfirmed)
             "device.status" -> ToolResult(callId = call.id, success = true, output = device.status())
-            "settings.open" -> deviceResult(call) { device.openSettings(call.arguments.string("page")) }
+            "settings.open" -> deviceResult(call) { device.openSettings(ToolArguments.string(call.arguments, "page")) }
             "timer.set" -> deviceResult(call) {
-                device.setTimer(call.arguments.int("seconds"), call.arguments.optionalString("label"))
+                device.setTimer(ToolArguments.int(call.arguments, "seconds"), ToolArguments.optionalString(call.arguments, "label"))
             }
             "alarm.set" -> deviceResult(call) {
-                device.setAlarm(call.arguments.int("hour"), call.arguments.int("minute"), call.arguments.optionalString("label"))
+                device.setAlarm(ToolArguments.int(call.arguments, "hour"), ToolArguments.int(call.arguments, "minute"), ToolArguments.optionalString(call.arguments, "label"))
             }
-            "torch.set" -> deviceResult(call) { device.setTorch(call.arguments.boolean("on") == true) }
+            "torch.set" -> deviceResult(call) { device.setTorch(ToolArguments.boolean(call.arguments, "on") == true) }
             "volume.set" -> deviceResult(call) {
-                device.setVolume(call.arguments.string("stream"), call.arguments.int("percent"))
+                device.setVolume(ToolArguments.string(call.arguments, "stream"), ToolArguments.int(call.arguments, "percent"))
             }
-            "media.control" -> deviceResult(call) { device.mediaControl(call.arguments.string("action")) }
+            "media.control" -> deviceResult(call) { device.mediaControl(ToolArguments.string(call.arguments, "action")) }
             else -> ToolResult.failure(call.id, "unknown_tool", "Unknown tool")
         }
     }.getOrElse {
@@ -139,7 +136,7 @@ class AgentRuntime(
     }
 
     private suspend fun runShell(call: ToolCall, confirmed: Boolean): ToolResult {
-        val operation = call.arguments.string("operation")
+        val operation = ToolArguments.string(call.arguments, "operation")
         val arguments = call.arguments["arguments"]?.let { element ->
             (element as? JsonObject)?.mapValues { it.value.jsonPrimitive.content }
         }.orEmpty()
@@ -160,30 +157,4 @@ class AgentRuntime(
             },
         )
     }
-
-    private fun JsonObject.selector(key: String? = null): NodeSelector {
-        val source = key?.let { this[it] as? JsonObject } ?: this
-        return NodeSelector(
-            viewId = source.optionalString("viewId"),
-            text = source.optionalString("text"),
-            contentDescription = source.optionalString("contentDescription"),
-            path = source["path"]?.jsonArray?.map { it.jsonPrimitive.content.toInt() },
-        ).also {
-            require(it.viewId != null || it.text != null || it.contentDescription != null || it.path != null) {
-                "A selector is required"
-            }
-        }
-    }
-
-    private fun JsonObject.string(key: String): String = optionalString(key)
-        ?: error("Missing string argument: $key")
-
-    private fun JsonObject.optionalString(key: String): String? =
-        (this[key] as? JsonPrimitive)?.contentOrNull
-
-    private fun JsonObject.int(key: String): Int =
-        (this[key] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: error("Missing number argument: $key")
-
-    private fun JsonObject.boolean(key: String): Boolean? =
-        (this[key] as? JsonPrimitive)?.booleanOrNull
 }

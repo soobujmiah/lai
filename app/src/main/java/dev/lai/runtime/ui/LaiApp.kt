@@ -37,6 +37,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -254,7 +255,7 @@ private fun toolSummary(proposal: PendingToolProposal): String {
             val total = target?.toIntOrNull() ?: 0
             stringResource(R.string.tool_timer_summary, total / 60, total % 60)
         }
-        "alarm.set" -> stringResource(R.string.tool_alarm_summary, alarmTimeLabel(target))
+        "alarm.set" -> stringResource(R.string.tool_alarm_summary, alarmTimeLabel(target, LocalConfiguration.current.locales[0]))
         "torch.set" -> stringResource(if (target == "on") R.string.tool_torch_on_summary else R.string.tool_torch_off_summary)
         "volume.set" -> {
             val stream = target?.substringBefore(':')
@@ -304,14 +305,14 @@ private fun volumeStreamLabel(stream: String?): String = stringResource(
 )
 
 /** Formats the validated "HH:MM" review value in the phone's own clock style and digits. */
-private fun alarmTimeLabel(value: String?): String {
+private fun alarmTimeLabel(value: String?, locale: java.util.Locale): String {
     val hour = value?.substringBefore(':')?.toIntOrNull() ?: 0
     val minute = value?.substringAfter(':')?.toIntOrNull() ?: 0
     val calendar = java.util.Calendar.getInstance().apply {
         set(java.util.Calendar.HOUR_OF_DAY, hour)
         set(java.util.Calendar.MINUTE, minute)
     }
-    return java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, java.util.Locale.getDefault()).format(calendar.time)
+    return java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, locale).format(calendar.time)
 }
 
 @Composable

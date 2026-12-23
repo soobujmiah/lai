@@ -55,8 +55,8 @@ permissions:
 
 env:
   GRADLE_VERSION: '9.6.0'
-  ANDROID_API: '36'
-  ANDROID_BUILD_TOOLS: '36.0.0'
+  ANDROID_API: '37'
+  ANDROID_BUILD_TOOLS: '37.0.0'
   ANDROID_NDK: '27.0.12077973'
   CMAKE_VERSION: '3.22.1'
   LLAMA_CPP_COMMIT: 'ad1de39e0708e3ced9c71bb3c82d93a2c046a73f'
@@ -145,11 +145,21 @@ jobs:
         shell: bash
         run: |
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager \
-            "platforms;android-${ANDROID_API}" \
-            "build-tools;${ANDROID_BUILD_TOOLS}" \
-            "ndk;${ANDROID_NDK}" \
-            "cmake;${CMAKE_VERSION}"
+          # Surface which platform/build-tools packages this sdkmanager can see,
+          # packages this sdkmanager can see, then install each separately so
+          # a missing package is identifiable from annotations alone.
+          sdkmanager --list 2>/dev/null | grep -E 'platforms;android-3[5-9] |build-tools;3[5-9]\.' | head -n 25 | while IFS= read -r line; do echo "::notice::${line}"; done || true
+          # NOTE: do not pipe `yes |` into these installs: the default bash shell
+          # runs with pipefail, so yes dying on SIGPIPE would mask sdkmanager's
+          # own exit status (this broke run 51452067946).
+          sdkmanager "platforms;android-${ANDROID_API}" \
+            || sdkmanager --channel=3 "platforms;android-${ANDROID_API}" \
+            || echo "::warning::platforms;android-${ANDROID_API} not in sdkmanager repository (AGP auto-provisioning expected to cover compileSdk)"
+          sdkmanager "build-tools;${ANDROID_BUILD_TOOLS}" \
+            || sdkmanager "build-tools;37.0.0" \
+            || sdkmanager "build-tools;36.0.0" \
+            || echo "::warning::no build-tools installed by sdkmanager (AGP auto-provisioning expected)"
+          sdkmanager "ndk;${ANDROID_NDK}" "cmake;${CMAKE_VERSION}"
 
       # No Gradle wrapper JAR is committed: this action obtains Gradle only on CI.
       - name: Set up Gradle
@@ -376,7 +386,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          gradle --no-daemon --stacktrace coverageCheck :runtime:ocr:testDebugUnitTest :platform:audit:testDebugUnitTest :platform:download:testDebugUnitTest :platform:workspace:testDebugUnitTest :platform:history:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug \
+          gradle --no-daemon --stacktrace coverageCheck :runtime:ocr:testDebugUnitTest :runtime:orchestrator:testDebugUnitTest :platform:audit:testDebugUnitTest :platform:download:testDebugUnitTest :platform:workspace:testDebugUnitTest :platform:history:testDebugUnitTest :platform:accessibility:testDebugUnitTest :platform:shizuku:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug \
           -Plai.enableLlamaCpp=ON \
           -Plai.enableOpencl=${{ inputs.enable_opencl && 'ON' || 'OFF' }} \
           -Plai.llamaCppDir="$LAI_LLAMA_CPP_DIR" \
@@ -488,6 +498,7 @@ jobs:
           mkdir -p app/build/sbom
           gradle --no-daemon :app:dependencies --configuration releaseRuntimeClasspath > app/build/sbom/sbom-releaseRuntimeClasspath.txt || echo "sbom generation skipped"
           gradle --no-daemon dependencies > app/build/sbom/sbom-all.txt || true
+          python3 scripts/generate_cyclonedx_sbom.py app/build/sbom/sbom-releaseRuntimeClasspath.txt app/build/sbom/cyclonedx.json || echo "cyclonedx sbom generation skipped"
           ls -lh app/build/sbom/ 2>/dev/null || true
 
       - name: Upload debug APK
@@ -547,7 +558,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: sbom-${{ github.run_number }}
-          path: app/build/sbom/sbom*.txt
+          path: |
+            app/build/sbom/sbom*.txt
+            app/build/sbom/cyclonedx.json
           if-no-files-found: ignore
           retention-days: 14
 

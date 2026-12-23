@@ -40,7 +40,7 @@ class DeviceActions(context: Context) {
                 put("charging", it.isCharging)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && power != null) {
-                put("thermal", thermalName(power.currentThermalStatus))
+                put("thermal", ThermalStatusNames.name(power.currentThermalStatus))
             }
             power?.let { put("batterySaver", it.isPowerSaveMode) }
             put("freeStorageMb", stat.availableBytes / (1024 * 1024))
@@ -112,13 +112,7 @@ class DeviceActions(context: Context) {
         }
     }
 
-    private fun thermalName(status: Int): String = when (status) {
-        PowerManager.THERMAL_STATUS_NONE -> "normal"
-        PowerManager.THERMAL_STATUS_LIGHT -> "light"
-        PowerManager.THERMAL_STATUS_MODERATE -> "moderate"
-        PowerManager.THERMAL_STATUS_SEVERE -> "severe"
-        else -> "critical"
-    }
+
 
     private companion object {
         val SETTINGS_ACTIONS = mapOf(
@@ -149,5 +143,20 @@ class DeviceActions(context: Context) {
             "next" to KeyEvent.KEYCODE_MEDIA_NEXT,
             "previous" to KeyEvent.KEYCODE_MEDIA_PREVIOUS,
         )
+    }
+}
+
+/**
+ * PowerManager thermal-status names for device.status output. Anything at or
+ * beyond CRITICAL (including EMERGENCY/SHUTDOWN and unknown future values)
+ * reports as "critical" — the safe direction for a status string.
+ */
+internal object ThermalStatusNames {
+    fun name(status: Int): String = when (status) {
+        PowerManager.THERMAL_STATUS_NONE -> "normal"
+        PowerManager.THERMAL_STATUS_LIGHT -> "light"
+        PowerManager.THERMAL_STATUS_MODERATE -> "moderate"
+        PowerManager.THERMAL_STATUS_SEVERE -> "severe"
+        else -> "critical"
     }
 }
