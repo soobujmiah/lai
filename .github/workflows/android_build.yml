@@ -377,15 +377,15 @@ jobs:
         run: |
           set -o pipefail
           gradle --no-daemon --stacktrace coverageCheck :runtime:ocr:testDebugUnitTest :platform:audit:testDebugUnitTest :platform:download:testDebugUnitTest :platform:workspace:testDebugUnitTest :platform:history:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug \
-          -Plai.enableLlamaCpp=ON
-          -Plai.enableOpencl=${{ inputs.enable_opencl && 'ON' || 'OFF' }}
-          -Plai.llamaCppDir="$LAI_LLAMA_CPP_DIR"
-          -Plai.vulkanHeadersDir="$LAI_VULKAN_HEADERS_DIR"
-          -Plai.spirvHeadersDir="$LAI_SPIRV_HEADERS_DIR"
-          -Plai.openclIncludeDir="$LAI_OPENCL_INCLUDE_DIR"
-          -Plai.openclLibrary="$LAI_OPENCL_LIBRARY"
-          -Plai.hexagonSdkRoot="$LAI_HEXAGON_SDK_ROOT"
-          -Plai.hexagonToolsRoot="$LAI_HEXAGON_TOOLS_ROOT"
+          -Plai.enableLlamaCpp=ON \
+          -Plai.enableOpencl=${{ inputs.enable_opencl && 'ON' || 'OFF' }} \
+          -Plai.llamaCppDir="$LAI_LLAMA_CPP_DIR" \
+          -Plai.vulkanHeadersDir="$LAI_VULKAN_HEADERS_DIR" \
+          -Plai.spirvHeadersDir="$LAI_SPIRV_HEADERS_DIR" \
+          -Plai.openclIncludeDir="$LAI_OPENCL_INCLUDE_DIR" \
+          -Plai.openclLibrary="$LAI_OPENCL_LIBRARY" \
+          -Plai.hexagonSdkRoot="$LAI_HEXAGON_SDK_ROOT" \
+          -Plai.hexagonToolsRoot="$LAI_HEXAGON_TOOLS_ROOT" \
           -Plai.validatedAccelerators="${{ inputs.validated_accelerators }}" 2>&1 | tee "$RUNNER_TEMP/gradle-test-lint.log"
 
       - name: Surface unit-test/lint failure details
