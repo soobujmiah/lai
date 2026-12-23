@@ -373,8 +373,10 @@ jobs:
           echo "::endgroup::"
 
       - name: Unit tests and lint
-        run: >-
-          gradle --no-daemon --stacktrace coverageCheck :runtime:ocr:testDebugUnitTest :platform:audit:testDebugUnitTest :platform:download:testDebugUnitTest :platform:workspace:testDebugUnitTest :platform:history:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle --no-daemon --stacktrace coverageCheck :runtime:ocr:testDebugUnitTest :platform:audit:testDebugUnitTest :platform:download:testDebugUnitTest :platform:workspace:testDebugUnitTest :platform:history:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug \
           -Plai.enableLlamaCpp=ON
           -Plai.enableOpencl=${{ inputs.enable_opencl && 'ON' || 'OFF' }}
           -Plai.llamaCppDir="$LAI_LLAMA_CPP_DIR"
@@ -384,7 +386,18 @@ jobs:
           -Plai.openclLibrary="$LAI_OPENCL_LIBRARY"
           -Plai.hexagonSdkRoot="$LAI_HEXAGON_SDK_ROOT"
           -Plai.hexagonToolsRoot="$LAI_HEXAGON_TOOLS_ROOT"
-          -Plai.validatedAccelerators="${{ inputs.validated_accelerators }}"
+          -Plai.validatedAccelerators="${{ inputs.validated_accelerators }}" 2>&1 | tee "$RUNNER_TEMP/gradle-test-lint.log"
+
+      - name: Surface unit-test/lint failure details
+        if: failure()
+        shell: bash
+        run: |
+          LOG="$RUNNER_TEMP/gradle-test-lint.log"
+          if [[ -f "$LOG" ]]; then
+            echo "## Gradle failure details" >> "$GITHUB_STEP_SUMMARY"
+            tail -n 80 "$LOG" >> "$GITHUB_STEP_SUMMARY" || true
+            grep -E "^e: |error:|FAILED|FAILURE|What went wrong|Could not|requires|compileSdk|Unsupported|Caused by" "$LOG" | head -n 40 | while IFS= read -r line; do echo "::error::${line}"; done || true
+          fi
 
       - name: Build debug APK and native arm64 library
         # Debug is NOT built by default (working rule: signed-only). Built for pull-request
