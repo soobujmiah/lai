@@ -2,15 +2,15 @@
 # lai -- deterministic status
 
 - Repository: `soobujmiah/lai`
-- Generated at: 2026-12-23T18:26:42Z (by `tools/repo_knowledge collect`)
-- Version: `v0.8.0-312-g64f0c8e`
-- Head: `64f0c8e621084cb868ff5ab2968e6f8c72b17b13` on `main` (2026-12-23T18:14:54Z)
+- Generated at: 2026-12-23T21:15:21Z (by `tools/repo_knowledge collect`)
+- Version: `v0.8.0-333-g3f66459`
+- Head: `3f66459c0a37d24e3202c448643dfd050fb59895` on `main` (2026-12-23T21:00:41Z)
 
 ## Build / test
 
-- Build: **passed** (run `51404165648`)
+- Build: **passed** (run `51437029764`)
 - Test: **passed** -- Android build: Unit tests and lint
-- Last successful build: `64f0c8e621084cb868ff5ab2968e6f8c72b17b13` at 2026-12-23T18:26:42Z
+- Last successful build: `3f66459c0a37d24e3202c448643dfd050fb59895` at 2026-12-23T21:15:21Z
 - Last failed build: `6cedb420aaae0634b9b65cb8ee57bea693b84034` at 2026-09-26T12:41:32Z
 
 ## Phases
@@ -20,4 +20,4 @@
 
 - Status: ok
 - Source: ci
-- Last synced at: 2026-12-23T18:26:42Z
+- Last synced at: 2026-12-23T21:15:21Z

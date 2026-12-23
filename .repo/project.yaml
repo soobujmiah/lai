@@ -1,13 +1,13 @@
 schema_version: 1
 project_id: lai
 repository: soobujmiah/lai
-generated_at: '2026-12-23T18:26:42Z'
+generated_at: '2026-12-23T21:15:21Z'
 generated_by: tools/repo_knowledge collect
-version: v0.8.0-312-g64f0c8e
+version: v0.8.0-333-g3f66459
 head:
-  commit: 64f0c8e621084cb868ff5ab2968e6f8c72b17b13
+  commit: 3f66459c0a37d24e3202c448643dfd050fb59895
   branch: main
-  committed_at: '2026-12-23T18:14:54Z'
+  committed_at: '2026-12-23T21:00:41Z'
 phases:
   source: not_configured
   completed: []
@@ -15,44 +15,44 @@ phases:
   next: null
 build:
   status: passed
-  run_id: '51404165648'
-  commit: 64f0c8e621084cb868ff5ab2968e6f8c72b17b13
+  run_id: '51437029764'
+  commit: 3f66459c0a37d24e3202c448643dfd050fb59895
   run_attempt: '1'
-  at: '2026-12-23T18:26:42Z'
+  at: '2026-12-23T21:15:21Z'
   timestamp_source: ci
   conclusion: success
   workflow_name: Android build
   workflow_id: '335296642'
   event_type: push
-  started_at: '2026-12-23T18:14:58Z'
-  completed_at: '2026-12-23T18:26:42Z'
+  started_at: '2026-12-23T21:00:45Z'
+  completed_at: '2026-12-23T21:15:21Z'
   actor: soobujmiah
-  run_url: https://github.com/soobujmiah/lai/actions/runs/51404165648
+  run_url: https://github.com/soobujmiah/lai/actions/runs/51437029764
 test:
   status: passed
-  run_id: '51404165648'
-  commit: 64f0c8e621084cb868ff5ab2968e6f8c72b17b13
+  run_id: '51437029764'
+  commit: 3f66459c0a37d24e3202c448643dfd050fb59895
   run_attempt: '1'
-  at: '2026-12-23T18:19:29Z'
+  at: '2026-12-23T21:05:51Z'
   timestamp_source: ci
   conclusion: success
   workflow_name: Android build
   workflow_id: '335296642'
   event_type: push
-  started_at: '2026-12-23T18:14:58Z'
-  completed_at: '2026-12-23T18:26:42Z'
+  started_at: '2026-12-23T21:00:45Z'
+  completed_at: '2026-12-23T21:15:21Z'
   actor: soobujmiah
-  run_url: https://github.com/soobujmiah/lai/actions/runs/51404165648
+  run_url: https://github.com/soobujmiah/lai/actions/runs/51437029764
   summary: 'Android build: Unit tests and lint'
 last_successful_build:
-  commit: 64f0c8e621084cb868ff5ab2968e6f8c72b17b13
-  at: '2026-12-23T18:26:42Z'
-  run_id: '51404165648'
+  commit: 3f66459c0a37d24e3202c448643dfd050fb59895
+  at: '2026-12-23T21:15:21Z'
+  run_id: '51437029764'
 last_failed_build:
   commit: 6cedb420aaae0634b9b65cb8ee57bea693b84034
   at: '2026-09-26T12:41:32Z'
   run_id: '36242697383'
 sync:
   status: ok
-  last_synced_at: '2026-12-23T18:26:42Z'
+  last_synced_at: '2026-12-23T21:15:21Z'
   source: ci
