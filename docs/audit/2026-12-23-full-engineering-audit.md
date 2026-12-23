@@ -163,7 +163,8 @@ download completes without restarts while the app is closed. Device validation r
 - **P2-13 — FIXED (`g++ -fsyntax-only`, CI pending).** `g_last_error` is now `thread_local`; Kotlin
   reads it on the same thread immediately after the failing call.
 - **P2-14** Prefill batch size: benchmark 32/64/128 on the Snapdragon 8s Gen 4 (INCONCLUSIVE).
-- **P2-15** Run native generation on a dedicated single-thread dispatcher.
+- **P2-15 — FIXED (CI pending).** Native generation runs on a dedicated `lai-generate` thread
+  instead of occupying a shared `Dispatchers.Default` worker for the whole reply.
 - **P2-16** Emit a CycloneDX/SPDX SBOM in CI next to the existing dependency listing.
 - **P2-17** Add zero-test modules to the coverage ratchet: `platform:accessibility` (selector
   matching), `runtime:orchestrator` (dispatch mapping), `platform:shizuku` (client JSON parsing).
