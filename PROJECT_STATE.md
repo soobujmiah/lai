@@ -8,8 +8,10 @@
 In progress on branch `arena/f4c22e25-lai` (PR #61); tagged `v1.1.0` only after
 green CI. Build-verified in CI; **no new device evidence yet**.
 
-- **compileSdk 38** for all modules (targetSdk stays 36; Compose 1.13 metadata requires 38); deferred deps applied:
-  OkHttp 5.5.1, core-ktx 1.20.0, Compose BOM 2026.12.00. CI installs the SDK 38 platform/build-tools with per-package
+- **compileSdk 37** for all modules (targetSdk stays 36; Compose 1.13.1 metadata
+  declares 38, but no android-38 platform exists yet, so
+  `android.suppressUnsupportedCompileSdk=38` is set in `gradle.properties`); deferred deps applied:
+  OkHttp 5.5.1, core-ktx 1.20.0, Compose BOM 2026.12.00. CI installs the SDK 37 platform/build-tools with per-package
   fallbacks; AGP auto-provisioning covers any package missing from this
   sdkmanager's repository view.
 - **Issue #17 steps 1–3 implemented as diagnostic probes** (`gpu_probes.cpp`,
