@@ -9,6 +9,22 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
+/**
+ * Where a ledger segment's chain starts. [GENESIS] for the first segment; after rotation, the
+ * sequence and record hash of the last record of the previous (archived) segment, so the chain
+ * stays continuous across segments.
+ */
+data class ChainAnchor(val sequence: Long, val hash: String) {
+    init {
+        require(sequence >= 0) { "Anchor sequence must not be negative" }
+        require(Regex("^[a-f0-9]{64}$").matches(hash)) { "Anchor hash is invalid" }
+    }
+
+    companion object {
+        val GENESIS = ChainAnchor(0, "0000000000000000000000000000000000000000000000000000000000000000")
+    }
+}
+
 /** Pure-JVM hash-chain and transition policy; Android file ownership stays in platform:audit. */
 class ToolAuditLedger(
     private val parser: ToolCallParser = ToolCallParser(),
@@ -27,8 +43,9 @@ class ToolAuditLedger(
         outcome: ToolAuditOutcome,
         eventId: String,
         timestampEpochMs: Long,
+        anchor: ChainAnchor = ChainAnchor.GENESIS,
     ): ToolAuditRecordV1 {
-        val verified = verify(records)
+        val verified = verify(records, anchor)
         require(verified.integrityValid) { verified.detail }
         require(EVENT_ID.matches(eventId)) { "Invalid audit event id" }
         require(records.none { it.eventId == eventId }) { "Duplicate audit event id" }
@@ -38,26 +55,26 @@ class ToolAuditLedger(
         val fingerprint = fingerprint(call)
         enforceTransition(records, fingerprint, outcome)
         val draft = ToolAuditRecordV1(
-            sequence = (records.lastOrNull()?.sequence ?: 0L) + 1L,
+            sequence = (records.lastOrNull()?.sequence ?: anchor.sequence) + 1L,
             eventId = eventId,
             callFingerprint = fingerprint,
             toolName = call.name,
             risk = risk,
             outcome = outcome,
             timestampEpochMs = timestampEpochMs,
-            previousRecordHash = records.lastOrNull()?.recordHash ?: GENESIS_HASH,
+            previousRecordHash = records.lastOrNull()?.recordHash ?: anchor.hash,
             recordHash = "",
         )
         return draft.copy(recordHash = recordHash(draft))
     }
 
-    fun verify(records: List<ToolAuditRecordV1>): ToolAuditSnapshot {
-        var previousHash = GENESIS_HASH
+    fun verify(records: List<ToolAuditRecordV1>, anchor: ChainAnchor = ChainAnchor.GENESIS): ToolAuditSnapshot {
+        var previousHash = anchor.hash
         val approved = mutableSetOf<String>()
         val completed = mutableSetOf<String>()
         val eventIds = mutableSetOf<String>()
         records.forEachIndexed { index, record ->
-            val reason = validateRecord(record, index + 1L, previousHash, approved, completed, eventIds)
+            val reason = validateRecord(record, anchor.sequence + index + 1L, previousHash, approved, completed, eventIds)
             if (reason != null) return ToolAuditSnapshot(emptyList(), false, reason)
             previousHash = record.recordHash
             eventIds += record.eventId
@@ -70,6 +87,26 @@ class ToolAuditLedger(
         }
         return ToolAuditSnapshot(records.toList(), true, "Verified ${records.size} chained audit event(s)")
     }
+
+    /** Anchor that a new segment must start from after [records] (which started at [anchor]). */
+    fun anchorAfter(records: List<ToolAuditRecordV1>, anchor: ChainAnchor = ChainAnchor.GENESIS): ChainAnchor =
+        records.lastOrNull()?.let { ChainAnchor(it.sequence, it.recordHash) } ?: anchor
+
+    /**
+     * True when an approval has no completion yet. A segment must never be rotated in that state,
+     * because the completion record would then lack its approval in the active segment.
+     */
+    fun hasPendingApproval(records: List<ToolAuditRecordV1>): Boolean {
+        val approved = records.filter { it.outcome == ToolAuditOutcome.USER_APPROVED }.map { it.callFingerprint }
+        val completed = records.filter {
+            it.outcome == ToolAuditOutcome.EXECUTION_SUCCEEDED || it.outcome == ToolAuditOutcome.EXECUTION_FAILED
+        }.map { it.callFingerprint }.toSet()
+        return approved.any { it !in completed }
+    }
+
+    /** Recomputes one record's own hash; used to check an archived segment's tail against its anchor. */
+    fun isSelfConsistent(record: ToolAuditRecordV1): Boolean =
+        SHA256.matches(record.recordHash) && recordHash(record.copy(recordHash = "")) == record.recordHash
 
     private fun validateRecord(
         record: ToolAuditRecordV1,
@@ -149,7 +186,5 @@ class ToolAuditLedger(
     companion object {
         private val SHA256 = Regex("^[a-f0-9]{64}$")
         private val EVENT_ID = Regex("^[A-Za-z0-9][A-Za-z0-9._:-]{7,79}$")
-        private const val GENESIS_HASH =
-            "0000000000000000000000000000000000000000000000000000000000000000"
     }
 }

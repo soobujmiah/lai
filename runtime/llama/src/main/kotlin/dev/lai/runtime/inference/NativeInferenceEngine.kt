@@ -2,6 +2,7 @@ package dev.lai.runtime.inference
 
 import dev.lai.runtime.core.LaiJson
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.channels.trySendBlocking
@@ -11,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 interface NativeTokenCallback {
@@ -49,6 +51,15 @@ private data class NativeRuntimeInfo(val backends: List<String> = emptyList(), v
 
 class NativeInferenceEngine : InferenceEngine {
     @Volatile private var session: Long = 0
+
+    /**
+     * One dedicated thread for the blocking native decode loop. Running it on Dispatchers.Default
+     * occupied a shared worker for the whole reply (often tens of seconds), starving UI-adjacent
+     * coroutines on small pools. Native generation is serialized by the session mutex anyway.
+     */
+    private val generationDispatcher = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "lai-generate").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
 
     /**
      * Installs the native signal handler (SIGSEGV/SIGABRT/SIGBUS/SIGILL/SIGFPE) so that GPU /
@@ -156,7 +167,7 @@ class NativeInferenceEngine : InferenceEngine {
         val roles = conversation.map { it.role.name.lowercase() }.toTypedArray()
         val contents = conversation.map { it.content }.toTypedArray()
         val cancelled = AtomicBoolean(false)
-        val worker = launch(Dispatchers.Default) {
+        val worker = launch(generationDispatcher) {
             val values = NativeBindings.generate(
                 session = handle,
                 roles = roles,

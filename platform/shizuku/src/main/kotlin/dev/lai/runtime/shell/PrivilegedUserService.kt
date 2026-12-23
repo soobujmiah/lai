@@ -1,6 +1,7 @@
 package dev.lai.runtime.shell
 
 import android.content.Context
+import android.os.Binder
 import androidx.annotation.Keep
 import org.json.JSONObject
 import java.io.InputStream
@@ -10,12 +11,27 @@ import kotlin.concurrent.thread
 /** Runs in Shizuku's shell/root UserService process, not the application process. */
 @Keep
 class PrivilegedUserService() : IPrivilegedService.Stub() {
+    /** App id (uid without the Android user part) of the LAI package; null when Shizuku gave no context. */
+    private var ownerAppId: Int? = null
+
     @Keep
-    constructor(@Suppress("UNUSED_PARAMETER") context: Context) : this()
+    constructor(context: Context) : this() {
+        ownerAppId = context.applicationInfo?.uid?.let { it % PER_USER_RANGE }
+    }
 
     override fun execute(argv: Array<out String>, timeoutMs: Long, outputLimit: Int): String {
+        // Defense in depth: this process runs as shell/root, so it re-checks both who is calling
+        // and what is asked instead of trusting the app-side policy alone.
+        ownerAppId?.let { owner ->
+            if (Binder.getCallingUid() % PER_USER_RANGE != owner) {
+                throw SecurityException("Caller is not the LAI application")
+            }
+        }
         require(argv.isNotEmpty()) { "Empty command" }
         require(argv.size <= 16) { "Too many command arguments" }
+        if (!ShellCommandPolicy.isApprovedArgv(argv.toList())) {
+            throw SecurityException("Command is not an allowlisted LAI operation")
+        }
         val limit = outputLimit.coerceIn(1_024, 64 * 1_024)
         val process = ProcessBuilder(argv.toList()).start()
         val stdout = BoundedBuffer(limit)
@@ -51,6 +67,11 @@ class PrivilegedUserService() : IPrivilegedService.Stub() {
                 destination.append(buffer, count)
             }
         }
+    }
+
+    private companion object {
+        /** android.os.UserHandle.PER_USER_RANGE */
+        const val PER_USER_RANGE = 100_000
     }
 
     private class BoundedBuffer(private val limit: Int) {

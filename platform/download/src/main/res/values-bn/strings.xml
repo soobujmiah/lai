@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="download_channel_name">মডেল নামানো</string>
+  <string name="download_channel_description">এআই মডেল নামানোর সময় অগ্রগতি দেখায়।</string>
+  <string name="download_notification_title">%1$s নামানো হচ্ছে</string>
+  <string name="download_notification_text">এলএআই বন্ধ করলেও নামানো চলতে থাকবে।</string>
+</resources>

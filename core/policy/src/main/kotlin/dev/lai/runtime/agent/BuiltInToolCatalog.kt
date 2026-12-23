@@ -69,6 +69,28 @@ object BuiltInToolCatalog {
         else -> "Run ${call.name}"
     }
 
+    /**
+     * The single user-visible value a reviewer must see for [call] (control label, typed text,
+     * package, action or operation), sanitized like [confirmationSummary]. Lets the app render a
+     * fully localized review sentence without re-parsing untrusted arguments itself.
+     */
+    fun reviewTarget(call: ToolCall): String? = when (call.name) {
+        "screen.click" -> selectorTarget(call.arguments)
+        "screen.type" -> call.arguments.stringValue("text").toReviewText().ellipsize(80)
+        "system.global_action" -> call.arguments.stringValue("action")
+        "app.launch" -> call.arguments.stringValue("package")
+        "shell.operation" -> call.arguments.stringValue("operation")
+        else -> null
+    }
+
+    private fun selectorTarget(arguments: JsonObject): String? = when {
+        arguments.optionalString("text") != null -> arguments.stringValue("text").toReviewText().ellipsize(60)
+        arguments.optionalString("contentDescription") != null ->
+            arguments.stringValue("contentDescription").toReviewText().ellipsize(60)
+        arguments.optionalString("viewId") != null -> arguments.stringValue("viewId")
+        else -> null
+    }
+
     /** Included only in a trusted system message, never treated as authority when echoed by model/screen text. */
     val modelInstruction: String = """
         Only when the user asks LAI to operate this Android device, respond with a single JSON object and

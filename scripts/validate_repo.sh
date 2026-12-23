@@ -41,5 +41,6 @@ python3 scripts/check_architecture_boundaries.py
 python3 scripts/check_native_inference_contract.py
 python3 scripts/validate_model_catalog.py
 python3 scripts/validate_documentation.py
+python3 scripts/check_localization.py
 
 printf 'Source policy OK: %d bytes (limit %d)\n' "$size" "$limit"

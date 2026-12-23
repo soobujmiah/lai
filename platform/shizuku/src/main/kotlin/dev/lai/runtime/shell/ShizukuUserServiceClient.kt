@@ -66,7 +66,7 @@ internal class ShizukuUserServiceClient(context: Context) {
     }
 
     companion object {
-        private const val USER_SERVICE_VERSION = 1
+        private const val USER_SERVICE_VERSION = 2
         private const val BIND_TIMEOUT_MS = 8_000L
         private const val OUTPUT_LIMIT = 64 * 1024
     }

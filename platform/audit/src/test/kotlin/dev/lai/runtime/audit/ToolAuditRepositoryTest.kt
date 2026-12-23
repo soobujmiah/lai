@@ -64,4 +64,33 @@ class ToolAuditRepositoryTest {
         assertFalse(repository.snapshot().integrityValid)
         assertTrue(repository.recordDecision(call.copy(id = "persistent-call-2"), ToolRisk.INTERACTION, true).isFailure)
     }
+
+    @Test
+    fun `full segment rotates and the chain continues instead of blocking approvals`() = runBlocking {
+        val file = File(temporary.root, "security/tool-audit-v1.jsonl")
+        val repository = ToolAuditRepository(file, ToolAuditLedger(), rotateAtRecords = 4)
+        repeat(6) { index ->
+            val next = call.copy(id = "rotating-call-$index")
+            repository.recordDecision(next, ToolRisk.INTERACTION, approved = true).getOrThrow()
+            repository.recordCompletion(next, ToolRisk.INTERACTION, success = true).getOrThrow()
+        }
+        val snapshot = ToolAuditRepository(file, ToolAuditLedger(), rotateAtRecords = 4).snapshot()
+        assertTrue(snapshot.detail, snapshot.integrityValid)
+        assertTrue(snapshot.records.first().sequence > 1)
+        assertTrue(File(file.parentFile, "tool-audit-v1.anchor.json").isFile)
+        assertTrue(file.parentFile!!.listFiles()!!.any { it.name.startsWith("tool-audit-v1.archive-") })
+    }
+
+    @Test
+    fun `an edited anchor is detected`() = runBlocking {
+        val file = File(temporary.root, "security/tool-audit-v1.jsonl")
+        val repository = ToolAuditRepository(file, ToolAuditLedger(), rotateAtRecords = 2)
+        repeat(3) { index ->
+            val next = call.copy(id = "anchor-call-$index")
+            repository.recordDecision(next, ToolRisk.INTERACTION, approved = false).getOrThrow()
+        }
+        val anchor = File(file.parentFile, "tool-audit-v1.anchor.json")
+        anchor.writeText(anchor.readText().replace(Regex("[a-f0-9]{64}"), "a".repeat(64)))
+        assertFalse(ToolAuditRepository(file, ToolAuditLedger(), rotateAtRecords = 2).snapshot().integrityValid)
+    }
 }
