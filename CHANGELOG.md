@@ -12,9 +12,11 @@ below (2026-12-23 audit fixes, UI redesign, speed/theme second pass) are include
 this release.
 
 - **PR/branch consolidation:** all 12 open PRs resolved — Dependabot bumps applied
-  together (AGP 9.5.3, Kotlin 2.4.21, kotlinx-serialization 1.12.0, OkHttp 5.5.1,
-  core-ktx 1.20.0, Compose BOM 2026.12.00, WorkManager 2.12.0, setup-java v6,
-  get-cmake 4.5.1); PR #39's remaining device-evidence docs cherry-picked (its CPU
+  together and CI-verified (AGP 9.5.3, Kotlin 2.4.21, kotlinx-serialization 1.12.0,
+  WorkManager 2.12.0, setup-java v6, get-cmake 4.5.1). OkHttp 5.5.1, core-ktx 1.20.0
+  and Compose BOM 2026.12.00 are **deferred**: their AAR metadata requires
+  compileSdk 37 (project: 36) — they ship with the future compileSdk-37 migration,
+  see the consolidation audit. PR #39's remaining device-evidence docs cherry-picked (its CPU
   device-pin + chat-template guard code was already on `main`); GGEN documents from
   PRs #21/#22/#23 and branch `docs/ggen-lai-architecture` consolidated; PR #18 OpenCL
   probe preserved diagnostic-only (not compiled/called — `clGetPlatformIDs()` hang

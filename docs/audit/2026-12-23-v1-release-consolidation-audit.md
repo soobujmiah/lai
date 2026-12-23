@@ -32,11 +32,11 @@ would have regressed the 2026-12-23 security/UI audit fixes (PR #58).
 | PR | Title / head | State at audit | Unique content vs `main` | Disposition in v1.0.0 |
 |---|---|---|---|---|
 | #58 | Full audit fixes + UI redesign (`claude/lai-audit-improvements-bzo5uu`) | MERGED (already) | — | Base already contains it. Its branch then gained **7 further commits with no PR** (§3). |
-| #57 | androidx group: core-ktx 1.20.0, compose-bom 2026.12.00, work 2.12.0 | OPEN, CI **FAIL** (old base) | 3 version lines | Identical bumps included in the consolidation PR; verified by fresh CI. PR closed as superseded-by-identical-change. |
+| #57 | androidx group: core-ktx 1.20.0, compose-bom 2026.12.00, work 2.12.0 | OPEN, CI **FAIL** (old base) | 3 version lines | **Partially merged:** work 2.12.0 verified on compileSdk 36 and included. core-ktx 1.20.0 (and compose-bom 2026.12.00, blocked behind it) **deferred** — CI annotation: `androidx.core:core:1.20.0 requires a newer compileSdk` (`checkDebugAarMetadata` FAILED, run 51432586541). Needs the compileSdk-37 migration. PR closed; deferred part tracked in §7. |
 | #55 | agp 9.5.0 → 9.5.3 | OPEN, CI PASS (old) | 1 line | Included identically; closed as superseded. |
 | #54 | lukka/get-cmake 4.4.5 → 4.5.1 | OPEN, CI PASS (old) | 1 line (SHA-pinned) | Included identically; closed as superseded. |
 | #46 | kotlin 2.4.21 + serialization 1.12.0 | OPEN, CI PASS (old) | 2 lines | Included identically; closed as superseded. |
-| #44 | okhttp 5.4.0 → 5.5.1 | OPEN, CI FAIL (old base, pre-#58) | 1 line | Included identically; fresh CI decides. Closed as superseded. |
+| #44 | okhttp 5.4.0 → 5.5.1 | OPEN, CI FAIL (old base, pre-#58) | 1 line | **Deferred:** CI annotation (run 51431974500): `okhttp-android:5.5.1 requires a newer compileSdk` than this project's 36 (`:app:checkDebugAarMetadata` FAILED). Needs the compileSdk-37 migration (§7). PR closed. |
 | #24 | actions/setup-java 5 → 6 | OPEN, CI FAIL (old) | 1 line | Included identically; closed as superseded. |
 | #39 | Pin CPU inference to CPU device only (`fix/cpu-only-device-20261003`) | OPEN, CONFLICTING | Code commits `e2fe6c7` (CPU device pin) + `19250c1` (chat-template guard) are **already ancestors of `main`**; only 2 docs commits were missing | Docs commits cherry-picked (`9ea0d9c`, `e3775ed`); conflicts resolved keeping `main`’s newer wording + the Local Dream recheck record. PR closed. |
 | #23 | GGEN capability boundary + tool mapping | OPEN, MERGEABLE (old) | `GGEN_TOOL_CAPABILITY_MAP.md` missing from `main` | File consolidated with provenance banner. PR closed. |
@@ -45,10 +45,17 @@ would have regressed the 2026-12-23 security/UI audit fixes (PR #58).
 | #18 | Qualcomm OpenCL qualification probe (draft) | OPEN draft, CONFLICTING | Probe source + runbook missing; the rest is Aug-era `NativeInferenceEngine`/CI code superseded by #58 architecture | Runbook consolidated; probe source preserved **diagnostic-only, not compiled/called** at `runtime/llama/src/main/cpp/diagnostics/` (see §4). PR closed. |
 | #16 | Phase 2 Material 3 integration | OPEN, CONFLICTING | UI code superseded by the Dec redesign (#58 removed `AppShell`/`ui/screens`); warptile patch already in `main` as `ggml-vulkan-clamp-warptile.patch` | Handoff doc consolidated (historical banner) + 2026-08-21 warptile qualification result appended to the GPU/NPU audit doc. UI code **not** merged (would resurrect deleted scaffolding). PR closed. |
 
-All six Dependabot bumps were applied together on the consolidation branch so the
+All six Dependabot PRs were applied together on the consolidation branch so the
 combined configuration (not each bump against a months-old base) is what CI verifies.
-If a combined bump fails CI, that single bump is dropped or fixed and recorded here —
-a red `main` is never shipped.
+Result (CI runs 51428775003 → 51432586541, diagnosed via check-run annotations):
+**merged** — AGP 9.5.3 (#55), Kotlin 2.4.21 + serialization 1.12.0 (#46), WorkManager
+2.12.0 (#57 partial), setup-java v6 (#24), get-cmake 4.5.1 (#54).
+**deferred** — OkHttp 5.5.1 (#44) and core-ktx 1.20.0 / compose-bom 2026.12.00 (#57):
+their AAR metadata requires compileSdk 37 while the project compiles against 36
+(`checkDebugAarMetadata` FAILED). They belong to a dedicated compileSdk-37 migration
+(workflow SDK install, targetSdk/behavior review, device test), not to this release.
+A red `main` is never shipped. (The workflow also gained a failure-detail annotation
+step during diagnosis — run logs are not downloadable from every environment.)
 
 ## 3. Branch with no PR — rescued
 
@@ -126,6 +133,10 @@ since the October incoherent-reply report (release 411); OCR has no recorded
 real-image device result. v1.0.0 is therefore the first consolidated, build-verified
 tagged release — **not** a device-validated stability claim. Owner device tests in
 `docs/audit/2026-12-23-full-engineering-audit.md` §6 remain the acceptance gate.
+
+Deferred dependency migration (new): compileSdk 36 → 37 to unblock OkHttp 5.5.1,
+core-ktx 1.20.0 and Compose BOM 2026.12.00 (PRs #44/#57 remainders); workflow must
+install API 37 / matching build-tools and behavior changes need a device pass.
 
 Remaining backlog (from the Dec audit, still open): P2-10 split `MainViewModel`,
 P2-12 instrumentation/UI tests, P2-14 prefill-batch device benchmark, P2-16 standard
