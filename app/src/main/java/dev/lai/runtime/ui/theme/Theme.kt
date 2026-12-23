@@ -1,6 +1,14 @@
 package dev.lai.runtime.ui.theme
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -91,26 +99,62 @@ private val LaiTypography = Typography().let { base ->
     )
 }
 
-private val LaiShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp),
-)
+private fun laiShapes(corners: CornerStyle): Shapes {
+    val scale = when (corners) {
+        CornerStyle.COMPACT -> 0.5f
+        CornerStyle.STANDARD -> 1f
+        CornerStyle.ROUND -> 1.4f
+    }
+    return Shapes(
+        extraSmall = RoundedCornerShape((8 * scale).dp),
+        small = RoundedCornerShape((12 * scale).dp),
+        medium = RoundedCornerShape((16 * scale).dp),
+        large = RoundedCornerShape((24 * scale).dp),
+        extraLarge = RoundedCornerShape((28 * scale).dp),
+    )
+}
+
+/** The active appearance, for parts that read it directly (chat bubbles, chat background). */
+val LocalAppearance = staticCompositionLocalOf { Appearance() }
+
+/** Whether the resolved theme is dark, for parts that need it beyond the colour scheme. */
+val LocalDarkTheme = staticCompositionLocalOf { false }
 
 @Composable
-fun LaiTheme(themeMode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {
+fun LaiTheme(
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    appearance: Appearance = Appearance(),
+    content: @Composable () -> Unit,
+) {
     val dark = when (themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    MaterialTheme(
-        colorScheme = if (dark) DarkColors else LightColors,
-        typography = LaiTypography,
-        shapes = LaiShapes,
-        content = content,
-    )
+    val look = appearance.sanitized()
+    val context = LocalContext.current
+    val colors = when (look.palette) {
+        PaletteSource.LAI -> if (look.background == BackgroundStyle.TINTED) {
+            SeedScheme.scheme(Appearance.DEFAULT_SEED, dark, tinted = true)
+        } else if (dark) DarkColors else LightColors
+        PaletteSource.WALLPAPER -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        } else if (dark) DarkColors else LightColors
+        PaletteSource.CUSTOM -> SeedScheme.scheme(look.seedArgb, dark, look.background == BackgroundStyle.TINTED)
+    }
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalAppearance provides look,
+        LocalDarkTheme provides dark,
+        // Text size is applied as an extra font scale on top of the phone's own setting, so the
+        // user's accessibility choice is kept and LAI's own choice multiplies it.
+        LocalDensity provides Density(density.density, density.fontScale * look.textScale),
+    ) {
+        MaterialTheme(
+            colorScheme = colors,
+            typography = LaiTypography,
+            shapes = laiShapes(look.corners),
+            content = content,
+        )
+    }
 }
-

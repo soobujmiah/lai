@@ -1,5 +1,6 @@
 package dev.lai.runtime.ui
 
+import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,11 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -59,6 +65,12 @@ fun SettingsScreen(state: MainUiState, viewModel: MainViewModel) {
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri -> uri?.let(viewModel::grantWorkspace) }
 
+    var showAppearance by rememberSaveable { mutableStateOf(false) }
+    val activity = LocalContext.current as? Activity
+    if (showAppearance) {
+        AppearanceSheet(state = state, viewModel = viewModel, onDismiss = { showAppearance = false })
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -78,11 +90,20 @@ fun SettingsScreen(state: MainUiState, viewModel: MainViewModel) {
                 ThemeSelector(state.themeMode, viewModel::setThemeMode)
                 GroupDivider()
                 SettingRow(
+                    title = stringResource(R.string.appearance_title),
+                    summary = stringResource(R.string.appearance_summary),
+                    icon = Icons.Filled.Create,
+                    onClick = { showAppearance = true },
+                ) { Chevron() }
+                GroupDivider()
+                SettingRow(
                     title = stringResource(R.string.language_title),
                     summary = stringResource(R.string.language_summary),
                     icon = Icons.Filled.Place,
-                    onClick = viewModel::openLanguageSettings,
-                ) { Chevron() }
+                )
+                LanguageSelector(state.appLanguage) { language ->
+                    if (viewModel.setAppLanguage(language)) activity?.recreate()
+                }
             }
         }
 
@@ -253,6 +274,24 @@ private fun ThemeSelector(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
             SegmentedButton(
                 selected = selected == mode,
                 onClick = { onSelect(mode) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+            ) { Text(stringResource(label)) }
+        }
+    }
+}
+
+@Composable
+private fun LanguageSelector(selected: AppLanguage, onSelect: (AppLanguage) -> Unit) {
+    val options = listOf(
+        AppLanguage.SYSTEM to R.string.language_system,
+        AppLanguage.BANGLA to R.string.language_bangla,
+        AppLanguage.ENGLISH to R.string.language_english,
+    )
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+        options.forEachIndexed { index, (language, label) ->
+            SegmentedButton(
+                selected = selected == language,
+                onClick = { if (selected != language) onSelect(language) },
                 shape = SegmentedButtonDefaults.itemShape(index, options.size),
             ) { Text(stringResource(label)) }
         }

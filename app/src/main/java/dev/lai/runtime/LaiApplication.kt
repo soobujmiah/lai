@@ -2,12 +2,19 @@ package dev.lai.runtime
 
 import android.app.Application
 import android.content.ComponentCallbacks2
+import android.content.Context
 import dev.lai.runtime.core.AppContainer
 import dev.lai.runtime.core.LaiLog
+import dev.lai.runtime.ui.AppLanguageController
 
 class LaiApplication : Application() {
     lateinit var container: AppContainer
         private set
+
+    override fun attachBaseContext(base: Context) {
+        // Phones older than Android 13 get LAI's own language choice applied here too.
+        super.attachBaseContext(AppLanguageController.wrap(base))
+    }
 
     override fun onCreate() {
         super.onCreate()

@@ -13,6 +13,10 @@ import dev.lai.runtime.BuildConfig
 import dev.lai.runtime.LaiApplication
 import dev.lai.runtime.R
 import dev.lai.runtime.agent.BuiltInToolCatalog
+import dev.lai.runtime.ui.theme.Appearance
+import dev.lai.runtime.ui.theme.ThemeAssetError
+import dev.lai.runtime.ui.theme.ThemeAssetException
+import dev.lai.runtime.ui.theme.ThemeAssets
 import dev.lai.runtime.ui.theme.ThemeMode
 import dev.lai.runtime.agent.ToolCall
 import dev.lai.runtime.agent.ToolCallParseResult
@@ -76,6 +80,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import java.util.UUID
 
 // ThemeMode is defined with the theme so the Activity can apply it before any screen renders.
@@ -160,6 +165,16 @@ data class MainUiState(
     val shizukuState: ShizukuState = ShizukuState.Unavailable,
     val developerMode: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** Colours, chat bubbles, corners, text size and chat background chosen by the user. */
+    val appearance: Appearance = Appearance(),
+    /** Language LAI shows itself in, independent of the phone language. */
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    /** Backends this build compiled AND whose runtime probe passed on this phone (e.g. llama-cpu). */
+    val availableBackends: Set<String> = emptySet(),
+    /** Backend the loaded model runs on, or null when no model is loaded. */
+    val activeBackendId: String? = null,
+    /** Accelerators that crashed or hung here before; never offered again automatically. */
+    val blockedAccelerators: Set<String> = emptySet(),
     /** Readable result of the last screen-reading action, shown on the Assist screen. */
     val assistResult: String? = null,
     val installedModels: List<InstalledModel> = emptyList(),
@@ -240,6 +255,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             environmentDetail = environmentSummary(container.runtimeEnvironment.snapshot()),
             catalogStatus = application.getString(R.string.catalog_embedded),
             themeMode = UiPreferences(application).themeMode,
+            appearance = UiPreferences(application).appearance,
+            appLanguage = AppLanguageController.current(application),
+            blockedAccelerators = UiPreferences(application).blockedAccelerators,
         ),
     )
     val state: StateFlow<MainUiState> = _state.asStateFlow()
@@ -268,12 +286,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val elapsedMs = SystemClock.elapsedRealtime() - start
             capabilities.onSuccess { caps ->
                 LaiLog.i("LAI-diag", "capabilities warm-up resolved in ${elapsedMs}ms detail=\"${caps.detail}\"")
-                _state.update { it.copy(runtimeDetail = caps.detail) }
+                _state.update {
+                    it.copy(
+                        runtimeDetail = caps.detail,
+                        availableBackends = caps.compiledBackends.map { descriptor -> descriptor.id.value }.toSet(),
+                    )
+                }
             }.onFailure { error ->
                 LaiLog.e("LAI-diag", "capabilities warm-up failed after ${elapsedMs}ms", error)
                 _state.update { it.copy(runtimeDetail = error.message ?: "Runtime probe failed") }
             }
         }
+        detectAcceleratorCrash()
         adoptBackgroundDownloads()
         refreshChatSessions()
         // Closed-loop thermal governor. Previously heat only REFUSED new work at SEVERE while an
@@ -329,6 +353,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             it.copy(
                                 operation = RuntimeOperation.IDLE,
                                 activeModelId = null,
+                                activeBackendId = null,
                                 lastGenerationMetrics = null,
                                 notice = s(R.string.notice_unloaded_memory),
                             )
@@ -478,6 +503,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Readable, localized phone status from the device.status tool's typed output. */
+    private fun deviceStatusText(output: kotlinx.serialization.json.JsonObject): String {
+        fun number(key: String) = (output[key] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.toLongOrNull()
+        fun flag(key: String) = (output[key] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull == "true"
+        val thermal = when ((output["thermal"] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull) {
+            null, "normal" -> s(R.string.status_thermal_normal)
+            "light", "moderate" -> s(R.string.status_thermal_warm)
+            else -> s(R.string.status_thermal_hot)
+        }
+        val parts = buildList {
+            number("batteryPercent")?.let {
+                add(s(if (flag("charging")) R.string.status_battery_charging else R.string.status_battery, it.toInt()))
+            }
+            add(thermal)
+            number("freeStorageMb")?.let { add(s(R.string.status_storage_free, formatGigabytes(it))) }
+            if (flag("batterySaver")) add(s(R.string.status_battery_saver))
+        }
+        return parts.joinToString("\n")
+    }
+
+    private fun formatGigabytes(megabytes: Long): String =
+        java.text.NumberFormat.getNumberInstance(java.util.Locale.getDefault())
+            .apply { maximumFractionDigits = 1 }
+            .format(megabytes / 1024.0)
+
     fun setMode(mode: UiMode) = _state.update { it.copy(mode = mode) }
     fun setInput(value: String) = _state.update { it.copy(input = value) }
 
@@ -488,16 +538,86 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Opens Android's per-app language page (Android 13+), where the user can run LAI in Bangla
-     * or English independently of the phone language. Older versions open the app's info page.
+     * Switches LAI's language in one tap. Android 13+ re-creates every screen by itself; on older
+     * phones this returns true and the screen re-creates its activity.
      */
-    fun openLanguageSettings() {
+    fun setAppLanguage(language: AppLanguage): Boolean {
         val app = getApplication<Application>()
-        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.fromParts("package", app.packageName, null))
-        } else {
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null))
+        val recreate = runCatching { AppLanguageController.apply(app, language) }
+            .onFailure { error ->
+                LaiLog.w("LAI-app", "Language could not be changed: ${error.message}")
+                _state.update { it.copy(notice = s(R.string.notice_language_unavailable)) }
+            }
+            .getOrNull() ?: return false
+        _state.update { it.copy(appLanguage = language) }
+        return recreate
+    }
+
+    // ---- Appearance (theme engine) ----
+
+    private val themeAssets by lazy { ThemeAssets(getApplication<Application>()) }
+
+    /** Applies and stores a new look. Images no longer used are removed from private storage. */
+    fun setAppearance(appearance: Appearance) {
+        val clean = appearance.sanitized()
+        val previous = _state.value.appearance
+        UiPreferences(getApplication<Application>()).appearance = clean
+        _state.update { it.copy(appearance = clean) }
+        if (previous.chatBackground != clean.chatBackground) {
+            viewModelScope.launch(Dispatchers.IO) { themeAssets.prune(keep = clean.chatBackground) }
         }
+    }
+
+    fun resetAppearance() {
+        setAppearance(Appearance())
+        _state.update { it.copy(notice = s(R.string.notice_appearance_reset)) }
+    }
+
+    /** Copies an image picked with the system photo picker and uses it as the chat background. */
+    fun importChatBackground(uri: Uri) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { themeAssets.importImage(uri) } }
+            result.onSuccess { name ->
+                setAppearance(_state.value.appearance.copy(chatBackground = name))
+                _state.update { it.copy(notice = s(R.string.notice_background_set)) }
+            }.onFailure { error -> _state.update { it.copy(notice = themeErrorText(error)) } }
+        }
+    }
+
+    fun removeChatBackground() = setAppearance(_state.value.appearance.copy(chatBackground = null))
+
+    fun chatBackgroundFile(): java.io.File? = themeAssets.file(_state.value.appearance.chatBackground)
+
+    fun exportTheme(target: Uri) {
+        val appearance = _state.value.appearance
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { themeAssets.exportTheme(appearance, target) } }
+            _state.update {
+                it.copy(notice = if (result.isSuccess) s(R.string.notice_theme_exported) else themeErrorText(result.exceptionOrNull()))
+            }
+        }
+    }
+
+    fun importTheme(source: Uri) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { themeAssets.importTheme(source) } }
+            result.onSuccess { appearance ->
+                setAppearance(appearance)
+                _state.update { it.copy(notice = s(R.string.notice_theme_imported)) }
+            }.onFailure { error -> _state.update { it.copy(notice = themeErrorText(error)) } }
+        }
+    }
+
+    private fun themeErrorText(error: Throwable?): String {
+        LaiLog.w("LAI-theme", "Theme asset operation failed: ${error?.message}")
+        val id = when ((error as? ThemeAssetException)?.error) {
+            ThemeAssetError.UNSUPPORTED_TYPE, ThemeAssetError.NOT_AN_IMAGE -> R.string.notice_theme_not_image
+            ThemeAssetError.TOO_LARGE -> R.string.notice_theme_too_large
+            ThemeAssetError.NOT_A_THEME -> R.string.notice_theme_not_theme
+            else -> R.string.notice_theme_failed
+        }
+        return s(id)
+    }
         runCatching { app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             .onFailure { error ->
                 LaiLog.w("LAI-app", "Language settings could not be opened: ${error.message}")
@@ -780,19 +900,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         windowedConversationTurns = prepared.windowedTurns,
                     )
                 }
+                // Tokens are coalesced into at most one UI update per frame-sized interval. One
+                // state copy + recomposition per token made streaming janky and competed with the
+                // decode threads for CPU on mid-range phones.
+                val pending = StringBuilder()
+                var lastFlushMs = 0L
+                fun flushPending() {
+                    if (pending.isEmpty()) return
+                    appendAssistantToken(pending.toString())
+                    pending.setLength(0)
+                    lastFlushMs = SystemClock.uptimeMillis()
+                }
                 container.inferenceEngine.generate(prepared.messages, requestConfig).collect { event ->
                     when (event) {
                         is InferenceEvent.Token -> {
                             generationStage = GenerationStage.STREAMING
-                            appendAssistantToken(event.text)
+                            pending.append(event.text)
+                            if (lastFlushMs == 0L || SystemClock.uptimeMillis() - lastFlushMs >= TOKEN_FLUSH_INTERVAL_MS) {
+                                flushPending()
+                            }
                         }
                         is InferenceEvent.Completed -> {
+                            flushPending()
                             generationStage = GenerationStage.COMPLETED
                             completeGeneration(event)
                         }
-                        is InferenceEvent.Failed -> markGenerationFailed(event.message)
+                        is InferenceEvent.Failed -> {
+                            flushPending()
+                            markGenerationFailed(event.message)
+                        }
                     }
                 }
+                flushPending()
             } catch (cancelled: CancellationException) {
                 restoreAfterStoppedGeneration(
                     s(R.string.notice_generation_stopped),
@@ -889,6 +1028,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun completeGeneration(event: InferenceEvent.Completed) {
         val current = state.value
+        current.activeBackendId?.takeIf { it != CPU_BACKEND }?.let { backend ->
+            // The first full reply on an accelerator finished: the backend survived this phone.
+            val preferences = UiPreferences(getApplication<Application>())
+            if (preferences.acceleratorAttempt == backend) preferences.acceleratorAttempt = null
+        }
         val modelOutput = current.messages.lastOrNull()?.takeIf { !it.fromUser }?.text.orEmpty()
         event.metrics?.let { metrics ->
             LaiLog.i(
@@ -1014,7 +1158,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             val completionSnapshot = completion.getOrNull()
             val resultText = if (result.success) {
-                s(R.string.chat_action_done)
+                if (proposal.call.name == "device.status") deviceStatusText(result.output) else s(R.string.chat_action_done)
             } else {
                 failureText(R.string.chat_action_failed, result.error?.message)
             }
@@ -1285,7 +1429,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun fallbackToCpuAfterAcceleratorFailure(message: String) {
         val scheduler = state.value.schedulerDetail.orEmpty()
         val acceleratorActive = scheduler.startsWith("LLAMA-VULKAN") || scheduler.contains("llama-vulkan") ||
-            scheduler.startsWith("LLAMA-OPENCL") || scheduler.contains("llama-opencl")
+            scheduler.startsWith("LLAMA-OPENCL") || scheduler.contains("llama-opencl") ||
+            scheduler.startsWith("LLAMA-HEXAGON") || scheduler.contains("llama-hexagon")
         val backendFailure = message.contains("vk::", ignoreCase = true) ||
             message.contains("vulkan", ignoreCase = true) ||
             message.contains("opencl", ignoreCase = true) ||
@@ -1306,6 +1451,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     operation = if (reloaded) RuntimeOperation.READY else RuntimeOperation.ERROR,
                     activeModelId = if (reloaded) modelId else null,
+                    activeBackendId = if (reloaded) CPU_BACKEND else null,
                     schedulerDetail = if (reloaded) "LLAMA-CPU: switched after accelerator failure" else it.schedulerDetail,
                     notice = s(if (reloaded) R.string.notice_gpu_fallback else R.string.notice_gpu_fallback_failed),
                 )
@@ -1538,6 +1684,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         operation = RuntimeOperation.READY,
                         activeModelId = model.id,
+                        activeBackendId = load.backend.value,
                         schedulerDetail = "${load.backend.value.uppercase()}: ${load.reason}",
                         environmentDetail = environmentSummary(load.environment),
                         estimatedPeakBytes = load.estimatedPeakBytes,
@@ -1547,10 +1694,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }.onFailure { error ->
                 LaiLog.e("LAI-model", "Model load failed id=$modelId: ${error.message}", error)
+                // A load that FAILS (rather than crashing the process) is not a reason to block the
+                // accelerator forever; only an unfinished attempt found at the next launch is.
+                if (forcedBackend != null) UiPreferences(getApplication<Application>()).acceleratorAttempt = null
                 _state.update {
                     it.copy(
                         operation = RuntimeOperation.ERROR,
                         activeModelId = null,
+                        activeBackendId = null,
                         schedulerDetail = "Load rejected: ${error.message ?: "unknown reason"}",
                         notice = failure(R.string.notice_model_load_failed, error),
                     )
@@ -1728,11 +1879,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun unloadModel() {
         LaiLog.i("LAI-model", "Model unload")
+        UiPreferences(getApplication<Application>()).acceleratorAttempt = null
         container.inferenceEngine.close()
         _state.update {
             it.copy(
                 operation = RuntimeOperation.IDLE,
                 activeModelId = null,
+                activeBackendId = null,
                 lastModelLoadMs = null,
                 lastGenerationMetrics = null,
                 notice = s(R.string.notice_model_unloaded),
@@ -2183,6 +2336,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Loads an installed model on a specific backend chosen by the user on the Models screen.
+     * Accelerators are experimental until device-validated: the attempt is recorded first so a
+     * native driver crash (which kills the process) blocks that backend at the next launch, and
+     * ordinary failures fall back to CPU through [fallbackToCpuAfterAcceleratorFailure].
+     */
+    fun loadModelOn(modelId: String, backendId: String) {
+        if (state.value.busy) return
+        if (backendId != CPU_BACKEND) {
+            if (backendId in state.value.blockedAccelerators || backendId !in state.value.availableBackends) {
+                _state.update { it.copy(notice = s(R.string.notice_accelerator_unavailable)) }
+                return
+            }
+            UiPreferences(getApplication<Application>()).acceleratorAttempt = backendId
+        }
+        loadModel(modelId, BackendId(backendId))
+    }
+
+    /** Lets the user try previously blocked accelerators again (Developer Mode). */
+    fun resetBlockedAccelerators() {
+        UiPreferences(getApplication<Application>()).blockedAccelerators = emptySet()
+        _state.update { it.copy(blockedAccelerators = emptySet(), notice = s(R.string.notice_accelerators_reset)) }
+    }
+
+    private fun detectAcceleratorCrash() {
+        val preferences = UiPreferences(getApplication<Application>())
+        val crashed = preferences.acceleratorAttempt ?: return
+        LaiLog.w("LAI-model", "Previous accelerator attempt on $crashed did not finish; blocking it")
+        val blocked = preferences.blockedAccelerators + crashed
+        preferences.blockedAccelerators = blocked
+        preferences.acceleratorAttempt = null
+        _state.update { it.copy(blockedAccelerators = blocked, notice = s(R.string.notice_accelerator_crashed)) }
+    }
+
     /** Localized string from app resources (current app locale). */
     private fun s(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
 
@@ -2231,6 +2418,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
          * rather than a multi-minute wait. Qualification-only; production `loadModel` calls never
          * pass a timeout and are completely unaffected.
          */
+        /** Longest delay before streamed tokens reach the screen (about two frames). */
+        private const val TOKEN_FLUSH_INTERVAL_MS = 32L
+        const val CPU_BACKEND = "llama-cpu"
         const val DEFAULT_QUALIFY_LOAD_TIMEOUT_MS = 45_000L
         private const val MAX_PERFORMANCE_SAMPLES = 20
         private const val MAX_FAILURE_REASON_CHARS = 512
