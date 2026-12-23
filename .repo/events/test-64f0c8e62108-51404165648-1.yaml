@@ -1,0 +1,17 @@
+event_id: test-64f0c8e62108-51404165648-1
+repository: soobujmiah/lai
+commit: 64f0c8e621084cb868ff5ab2968e6f8c72b17b13
+kind: test
+occurred_at: '2026-12-23T18:19:29Z'
+run_id: '51404165648'
+run_attempt: '1'
+status: passed
+summary: 'Android build: Unit tests and lint'
+conclusion: success
+workflow_name: Android build
+workflow_id: '335296642'
+event_type: push
+started_at: '2026-12-23T18:14:58Z'
+completed_at: '2026-12-23T18:26:42Z'
+actor: soobujmiah
+run_url: https://github.com/soobujmiah/lai/actions/runs/51404165648
