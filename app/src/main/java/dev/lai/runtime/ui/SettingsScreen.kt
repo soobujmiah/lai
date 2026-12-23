@@ -1,6 +1,6 @@
 package dev.lai.runtime.ui
 
-import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +35,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -66,7 +65,7 @@ fun SettingsScreen(state: MainUiState, viewModel: MainViewModel) {
     ) { uri -> uri?.let(viewModel::grantWorkspace) }
 
     var showAppearance by rememberSaveable { mutableStateOf(false) }
-    val activity = LocalContext.current as? Activity
+    val activity = LocalActivity.current
     if (showAppearance) {
         AppearanceSheet(state = state, viewModel = viewModel, onDismiss = { showAppearance = false })
     }
