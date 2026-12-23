@@ -7,11 +7,11 @@ All notable changes are documented here. The project follows semantic versioning
 v1.1.0 work in progress (PR #61). Items below land with the v1.1.0 tag.
 
 - **compileSdk 37 migration:** all modules now compile against Android SDK 37
-  (targetSdk stays 36). Compose 1.13.1 AAR metadata declares compileSdk 38,
-  but no android-38 platform exists in the SDK repository yet, so
-  `android.suppressUnsupportedCompileSdk=38` is set (AGP's sanctioned
-  transition property) until API 38 ships.. This unblocks the dependencies deferred at v1.0.0:
-  OkHttp 5.5.1, androidx core-ktx 1.20.0, Compose BOM 2026.12.00.
+  (targetSdk stays 36). Compose 1.13.1 (BOM 2026.12.00) requires compileSdk 38,
+  but no android-38 platform exists in the SDK repository yet and AGP 9.5's
+  suppression property does not waive the AAR check, so the BOM is pinned to
+  2026.06.00 (Compose 1.12.x) until API 38 ships.. This unblocks the dependencies deferred at v1.0.0:
+  OkHttp 5.5.1, androidx core-ktx 1.20.0, Compose BOM 2026.06.00.
 - **GPU qualification probes (issue #17, steps 1–3):** Developer mode gains an
   explicit "Run GPU qualification probes" action. It runs a diagnostic-only
   KGSL probe (`open()` + read-only property ioctls on `/dev/kgsl-3d0`) and a

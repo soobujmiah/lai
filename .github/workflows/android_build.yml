@@ -159,6 +159,7 @@ jobs:
             || sdkmanager "build-tools;37.0.0" \
             || sdkmanager "build-tools;36.0.0" \
             || echo "::warning::no build-tools installed by sdkmanager (AGP auto-provisioning expected)"
+          curl -s https://dl.google.com/dl/android/maven2/androidx/compose/compose-bom/maven-metadata.xml | grep -oE '<version>[^<]+</version>' | tail -n 15 | while IFS= read -r v; do echo "::notice::compose-bom ${v}"; done || true
           sdkmanager "ndk;${ANDROID_NDK}" "cmake;${CMAKE_VERSION}"
 
       # No Gradle wrapper JAR is committed: this action obtains Gradle only on CI.
