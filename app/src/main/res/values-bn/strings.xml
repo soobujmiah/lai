@@ -228,6 +228,10 @@
   <string name="section_advanced">উন্নত</string>
   <string name="developer_mode">নির্মাতা মোড</string>
   <string name="developer_mode_summary">কারিগরি তথ্য ও নিজে মডেল যোগ করার সুবিধা দেখান।</string>
+  <string name="gpu_probe_run">জিপিইউ যাচাই পরীক্ষা চালান</string>
+  <string name="gpu_probe_run_body">শুধু রোগনির্ণয়ের জন্য: কেজিএসএল ডিভাইস অ্যাক্সেস ও ভেন্ডর ওপেনসিএল গণনা যাচাই করে। স্বয়ংক্রিয়ভাবে কখনো চলে না এবং উত্তরের হিসাব বদলায় না।</string>
+  <string name="gpu_probe_running">জিপিইউ পরীক্ষা চলছে…</string>
+  <string name="gpu_probe_result">জিপিইউ যাচাইয়ের ফল</string>
   <string name="section_about">পরিচিতি</string>
   <string name="about_version">এলএআই সংস্করণ %1$s</string>
   <string name="about_body">আপনার ফোনেই চলা একটি ব্যক্তিগত, বাংলা-প্রথম এআই সহকারী। অ্যাপাচি ২.০ লাইসেন্সের অধীনে মুক্ত উৎসের সফটওয়্যার।</string>
@@ -262,6 +266,8 @@
   <string name="notice_settings_reset">মূল সেটিংস ফিরিয়ে আনা হয়েছে।</string>
   <string name="notice_language_unavailable">এই ফোনে ভাষা বদলানো যায়নি।</string>
   <string name="notice_audit_unavailable">কাজের খাতা পাওয়া যাচ্ছে না, তাই কাজের প্রস্তাব বন্ধ থাকবে।</string>
+  <string name="notice_gpu_probe_done">জিপিইউ পরীক্ষা শেষ। ফলাফল দেখতে নির্মাতা মোড দেখুন।</string>
+  <string name="notice_gpu_probe_failed">মূল লাইব্রেরি পাওয়া যাচ্ছে না বলে জিপিইউ পরীক্ষা চালানো যায়নি।</string>
   <string name="notice_audit_failed_disabled">কাজের খাতা যাচাইয়ে ব্যর্থ হওয়ায় কাজের প্রস্তাব বন্ধ করা হয়েছে।</string>
   <string name="notice_audit_completion_failed">কাজটি চলেছে, কিন্তু শেষ হওয়ার তথ্য খাতায় লেখা যায়নি।</string>
   <string name="notice_denial_audit_failed">কাজটি চালানো হয়নি, কিন্তু খাতায় লেখা যায়নি।</string>

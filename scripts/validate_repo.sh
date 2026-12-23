@@ -43,4 +43,7 @@ python3 scripts/validate_model_catalog.py
 python3 scripts/validate_documentation.py
 python3 scripts/check_localization.py
 
+python3 -m unittest discover -s scripts/tests -p 'test_*.py' >/dev/null
+echo "SBOM generator tests OK"
+
 printf 'Source policy OK: %d bytes (limit %d)\n' "$size" "$limit"

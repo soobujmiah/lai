@@ -241,7 +241,7 @@ fun SettingsScreen(state: MainUiState, viewModel: MainViewModel) {
                 )
                 if (state.developerMode) {
                     GroupDivider()
-                    DeveloperDetails(state)
+                    DeveloperDetails(state, onRunGpuProbe = viewModel::runGpuQualificationProbe)
                 }
             }
         }
@@ -308,7 +308,7 @@ private fun Chevron() {
 
 /** Technical runtime facts for developers. Values keep their technical identifiers on purpose. */
 @Composable
-private fun DeveloperDetails(state: MainUiState) {
+private fun DeveloperDetails(state: MainUiState, onRunGpuProbe: () -> Unit) {
     val metrics = state.lastGenerationMetrics
     val counters = state.toolProposalCounters
     val rows = buildList {
@@ -340,6 +340,22 @@ private fun DeveloperDetails(state: MainUiState) {
         add(stringResource(R.string.audit_title) to state.toolAuditStatus)
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // GPU qualification probes (issue #17): explicit tap only, JSON shown verbatim.
+        SettingRow(
+            title = stringResource(R.string.gpu_probe_run),
+            summary = stringResource(
+                if (state.gpuProbeRunning) R.string.gpu_probe_running else R.string.gpu_probe_run_body,
+            ),
+            icon = Icons.Filled.Build,
+            enabled = !state.gpuProbeRunning && !state.busy,
+            onClick = onRunGpuProbe,
+        )
+        state.gpuProbeResult?.let { result ->
+            Column {
+                Text(stringResource(R.string.gpu_probe_result), style = MaterialTheme.typography.labelLarge)
+                Text(result, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         rows.forEach { (label, value) ->
             Column {
                 Text(label, style = MaterialTheme.typography.labelLarge)

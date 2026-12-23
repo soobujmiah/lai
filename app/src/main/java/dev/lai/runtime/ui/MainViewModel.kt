@@ -164,6 +164,10 @@ data class MainUiState(
     val accessibilityConnected: Boolean = false,
     val shizukuState: ShizukuState = ShizukuState.Unavailable,
     val developerMode: Boolean = false,
+    /** True while the diagnostic GPU probes (Developer mode) are running. */
+    val gpuProbeRunning: Boolean = false,
+    /** Combined JSON result of the last GPU qualification probe run, if any. */
+    val gpuProbeResult: String? = null,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /** Colours, chat bubbles, corners, text size and chat background chosen by the user. */
     val appearance: Appearance = Appearance(),
@@ -622,6 +626,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setDeveloperMode(enabled: Boolean) {
         LaiLog.i("LAI-app", "Developer mode enabled=$enabled")
         _state.update { it.copy(developerMode = enabled) }
+    }
+
+    /**
+     * Runs the diagnostic-only GPU qualification probes (issue #17 steps 1-3):
+     * KGSL device-node access, then vendor OpenCL enumeration + compute sanity.
+     * Explicit user action from Developer mode only; never automatic. Results
+     * are JSON strings shown verbatim in Developer mode and written to LaiLog.
+     */
+    fun runGpuQualificationProbe() {
+        if (state.value.gpuProbeRunning) return
+        _state.update { it.copy(gpuProbeRunning = true) }
+        viewModelScope.launch {
+            fun render(result: Result<String>): String = result.getOrElse { error ->
+                "{\"status\":\"FAILED\",\"error\":\"" +
+                    (error.message ?: "probe failed").replace("\\", "\\\\").replace("\"", "\\\"") +
+                    "\"}"
+            }
+            val kgsl = render(container.inferenceEngine.probeKgsl())
+            LaiLog.i("LAI-GPU-Probe", "KGSL: $kgsl")
+            val opencl = render(container.inferenceEngine.probeOpenCl())
+            LaiLog.i("LAI-GPU-Probe", "OpenCL: $opencl")
+            val combined = "KGSL: $kgsl\nOpenCL: $opencl"
+            val loaded = container.inferenceEngine.capabilities.nativeLibraryLoaded
+            _state.update {
+                it.copy(
+                    gpuProbeRunning = false,
+                    gpuProbeResult = combined,
+                    notice = s(
+                        if (loaded) R.string.notice_gpu_probe_done else R.string.notice_gpu_probe_failed,
+                    ),
+                )
+            }
+        }
     }
     fun setToolProposalsEnabled(enabled: Boolean) {
         if (enabled && !state.value.toolAuditIntegrityValid) {

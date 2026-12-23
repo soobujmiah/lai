@@ -17,4 +17,5 @@ dependencies {
     implementation(project(":core:contracts"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
+    testImplementation(libs.junit)
 }

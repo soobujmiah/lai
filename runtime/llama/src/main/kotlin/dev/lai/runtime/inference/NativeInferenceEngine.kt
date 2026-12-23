@@ -65,6 +65,8 @@ internal class NativeBindings private constructor() {
         @JvmStatic external fun installNativeCrashHandler(logFilePath: String?)
         @JvmStatic external fun configureOpenCLVendors(baseDir: String?)
         @JvmStatic external fun configureHexagonAdspPath(nativeLibraryDir: String?)
+        @JvmStatic external fun probeKgsl(): String
+        @JvmStatic external fun probeOpenCl(): String
     }
 }
 
@@ -121,6 +123,32 @@ class NativeInferenceEngine : InferenceEngine {
     fun configureHexagonAdspPath(nativeLibraryDir: String?) {
         if (NativeBindings.loaded) NativeBindings.configureHexagonAdspPath(nativeLibraryDir)
     }
+
+    /**
+     * Dedicated single thread for the GPU qualification probes (issue #17):
+     * serialized so KGSL and OpenCL probes never overlap, and off every shared
+     * pool because a wedged vendor driver call must not stall chat generation.
+     * Probes run ONLY from Developer-Mode diagnostics — never automatically.
+     */
+    private val probeDispatcher = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "lai-gpu-probe").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
+
+    /** Diagnostic-only KGSL device-node probe; returns the native JSON result. */
+    suspend fun probeKgsl(): Result<String> =
+        if (!NativeBindings.loaded) {
+            Result.failure(IllegalStateException("Native library could not be loaded"))
+        } else {
+            withContext(probeDispatcher) { runCatching { NativeBindings.probeKgsl() } }
+        }
+
+    /** Diagnostic-only vendor OpenCL probe; returns the native JSON result. */
+    suspend fun probeOpenCl(): Result<String> =
+        if (!NativeBindings.loaded) {
+            Result.failure(IllegalStateException("Native library could not be loaded"))
+        } else {
+            withContext(probeDispatcher) { runCatching { NativeBindings.probeOpenCl() } }
+        }
 
     /**
      * Thermal governor hook: records a decode-thread budget that the native decode loop applies

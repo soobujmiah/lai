@@ -21,4 +21,5 @@ dependencies {
     implementation(project(":platform:shizuku"))
     implementation(project(":runtime:ocr"))
     implementation(libs.kotlinx.serialization.json)
+    testImplementation(libs.junit)
 }
