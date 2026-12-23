@@ -574,6 +574,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Check out repository (gh release needs repo context)
+        uses: actions/checkout@v7
+
       - name: Download release APK artifact
         uses: actions/download-artifact@v7
         with:
@@ -590,6 +593,7 @@ jobs:
       - name: Create GitHub Release with APK asset
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
