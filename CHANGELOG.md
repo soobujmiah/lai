@@ -4,6 +4,21 @@ All notable changes are documented here. The project follows semantic versioning
 
 ## [Unreleased]
 
+### 2026-12-23 audit, hardening and UI redesign (branch `claude/lai-audit-improvements-bzo5uu`)
+
+- **Security:** the shell-UID Shizuku service re-validates each argv against the allowlist and checks
+  the calling app id; `settings.put` values are range-checked; device-identifier settings cannot be read.
+- **Downloads:** pause/cancel really stops the transfer; resume only at the exact staged offset;
+  corrupt staging files are discarded; complete staging files are verified without a Range request.
+- **Reliability:** hot-phone pause no longer freezes the chat; JNI callback exception safety; the tool
+  audit ledger rotates into anchored archive segments instead of disabling approvals when full.
+- **UI/UX redesign:** Chat, Models, Assist and Settings destinations; new light/dark theme with a theme
+  choice; per-app language (Android 13+); readiness banner, welcome suggestions, thinking indicator,
+  delete confirmation, readable screen-reading results; grouped settings with plain explanations.
+- **Localization:** every visible string is a resource; Bangla is pure Bangla and English is pure
+  English, enforced by `scripts/check_localization.py`.
+- Audit and backlog: `docs/audit/2026-12-23-full-engineering-audit.md`.
+
 ### Adreno OpenCL track — the primary GPU qualification path
 
 - **Why:** the Adreno 825 Vulkan driver bug is addr2line-verified (release-183): SIGSEGV at `vkCmdBindPipeline+0x4` in `vulkan.adreno.so` while binding the MUL_MAT pipeline. Every compile-time failure mode was already disabled (coopmat/2, MMVQ incl. the LAI compile-skip patch, f16, integer dot product, async, fusion, flash attention), and upstream llama.cpp already routes large matmul tiles away from Qualcomm — the crash sits in the remaining medium/small tile path and is a driver bug. Vulkan stays opt-in for qualified devices, but GPU qualification itself moves to Qualcomm's own acceleration path.

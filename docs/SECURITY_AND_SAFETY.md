@@ -14,9 +14,10 @@
 | Threat | Control now | Follow-up |
 |---|---|---|
 | Model emits malicious tool call | exact 16 KiB JSON envelope, per-tool schemas, fixed registry, second dispatch validation, one-time trusted review, durable approval-before-execution | expand property fuzzing and foreground/result provenance before autonomy |
-| Tool-call replay or audit corruption | exact-call fingerprint replay block, bounded app-private hash chain, fsync before authority, fail-closed verification | keyed integrity and reviewed archive/reset policy if threat model requires root resistance |
+| Tool-call replay or audit corruption | exact-call fingerprint replay block, bounded app-private hash chain, fsync before authority, fail-closed verification; the ledger rotates into archived segments with a verified chain anchor instead of refusing all appends when full (replay blocking covers the active segment) | keyed integrity and reviewed archive/reset policy if threat model requires root resistance |
 | Screen prompt injection | screen data has no authority | provenance labels in model context |
-| Shell injection | no raw shell; validated argv | fuzz every argument compiler |
+| Shell injection | no raw shell; validated argv; the shell-UID Shizuku service re-validates every argv with `ShellCommandPolicy.isApprovedArgv` and checks the calling app id (2026-12-23) | fuzz every argument compiler |
+| Out-of-range or identifying settings | `settings.put` values range-checked per key; `settings.get` refuses `android_id`, Bluetooth address/name, input-method and accessibility-service lists | review the readable-key policy before autonomy |
 | Password leakage in tree | password text/description omitted | screenshot redaction UX |
 | Untrusted model file | reviewed-host policy, mandatory SHA-256, exact size and GGUF magic | signed multi-artifact manifests and broader format probes |
 | Malicious workspace/config | planned explicit SAF root, bounded enumeration/schema, digest-based registration, `LOCAL_UNREVIEWED` state | parser fuzzing, provider/device tests and migration recovery |

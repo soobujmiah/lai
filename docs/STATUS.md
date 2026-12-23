@@ -1,5 +1,10 @@
 # Implementation status
 
+> **2026-12-23:** security hardening (privileged argv re-validation, setting ranges), download
+> resume/cancel integrity fixes, audit-ledger rotation and the full UI/UX redesign with pure
+> Bangla/English localization are build verified on branch `claude/lai-audit-improvements-bzo5uu`;
+> device validation is pending. Details: `docs/audit/2026-12-23-full-engineering-audit.md`.
+
 > **2026-10-03 source update:** Printed Bangla/English OCR now has a real offline Tesseract adapter with SHA-256-pinned Apache-2.0 models staged in GitHub CI. The owner has not yet installed and tested the resulting APK, so OCR quality and device behavior are pending. Vulkan on `onyx` is rejected before the known native crash path; GPU inference remains unqualified. See `PROJECT_STATE.md` and `docs/implementation/2026-10-03-ocr-inference-audit.md` for current evidence. The dated table below is historical.
 
 Last reviewed: 2026-08-19

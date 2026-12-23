@@ -92,9 +92,12 @@ Operations:
 | `package.list_user` | No | third-party packages only |
 | `package.force_stop` | Yes | validated package |
 | `package.install_existing` | Yes | validated package |
-| `settings.get` | No | system/secure/global, validated key |
-| `settings.put` | Yes | small explicit setting-key allowlist |
+| `settings.get` | No | system/secure/global, validated key; device identifiers (`android_id`, Bluetooth address/name, input methods, enabled accessibility services) refused |
+| `settings.put` | Yes | allowlist with per-key value ranges: `screen_brightness` 0–255, `screen_brightness_mode` 0/1, `accelerometer_rotation` 0/1, `user_rotation` 0–3, `font_scale` 0.85–2.0 |
 | `input.keyevent` | Yes | small explicit key-code allowlist |
+
+The privileged Shizuku process independently recognizes and recompiles every argv it receives and
+refuses anything the compiler could not have produced, and it refuses callers other than the LAI app.
 
 ## Prompt-injection defense
 
