@@ -26,6 +26,9 @@ this release.
   that had no PR (native speed, CPU/GPU/NPU model tabs, typed device tools, theme
   engine, one-tap language) are merged.
 - **Cleanup:** all stale remote branches deleted; zero open PRs after release.
+- **Release publishing:** `v*` tags now publish the GitHub Release from CI
+  (`publish-release` job, APK attached) — a deliberate reversal of PR #49's
+  artifact-only flow for intentional version tags.
 - **Versioning:** default `versionName` is now `1.0.0`; CI still derives release
   `versionName`/`versionCode` from the tag/run number.
 - **Known limitations:** CPU-only backend (Vulkan/OpenCL unqualified on Adreno 825);

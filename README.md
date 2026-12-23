@@ -140,7 +140,7 @@ No Android SDK, NDK, CMake, Gradle distribution, QNN SDK, or model is installed 
 
 ## Release build and signing
 
-Tagging a semantic version such as `v1.0.0` builds an APK artifact in GitHub Actions; it does not create a GitHub Release. Without signing secrets the workflow uses the Android debug key so the artifact is installable for testing but **not production signed**.
+Tagging a semantic version such as `v1.0.0` builds the signed release APK in GitHub Actions and publishes a GitHub Release for that tag with the APK attached (the `publish-release` job, `v*` tags only). Without signing secrets the workflow uses a deterministic test keystore so the artifact is installable and installs over previous builds, but it is **not production signed** — the signing path for a given build is recorded in its workflow run log.
 
 Configure these GitHub Actions secrets for production signing:
 

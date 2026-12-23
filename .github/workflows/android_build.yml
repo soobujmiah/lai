@@ -559,3 +559,83 @@ jobs:
           path: app/build/reports/lint-results-debug.html
           if-no-files-found: ignore
           retention-days: 7
+
+  publish-release:
+    name: Publish GitHub Release (v* tags only)
+    needs: build
+    # Deliberate reversal of PR #49 (artifact-only tags) for intentional version
+    # tags: the owner-requested v1.0.0 distribution must carry the APK as a
+    # permanent release asset, not a 30-day CI artifact. Push/dispatch/PR runs
+    # never reach this job. contents:write is scoped to this job only; the
+    # build job above keeps the workflow-default read permission.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download release APK artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: lai-release-${{ github.run_number }}
+          path: release-assets
+
+      - name: Download release R8 mapping (best effort)
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: lai-release-mapping-${{ github.run_number }}
+          path: release-assets/mapping
+
+      - name: Create GitHub Release with APK asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find release-assets -name '*.apk' -print -quit)"
+          test -n "$APK"
+          ASSET="lai-${GITHUB_REF_NAME}-arm64-v8a-release.apk"
+          cp "$APK" "$ASSET"
+          ASSETS=("$ASSET")
+          if [[ -f release-assets/mapping/mapping.txt ]]; then
+            cp release-assets/mapping/mapping.txt "lai-${GITHUB_REF_NAME}-mapping.txt"
+            ASSETS+=("lai-${GITHUB_REF_NAME}-mapping.txt")
+          fi
+          cat > release-notes.md <<NOTES
+          # LAI ${GITHUB_REF_NAME}
+
+          First consolidated, Git-tagged release. Full audit and per-PR disposition:
+          \`docs/audit/2026-12-23-v1-release-consolidation-audit.md\` (in the repository at this tag).
+
+          ## Install
+          Download \`$ASSET\` below and install on an arm64 Android phone
+          (\`adb install -r $ASSET\`). No model is bundled: download or import a
+          GGUF model in-app (Models tab), or place one via the workspace folder.
+
+          ## Signing
+          Tag builds use the production keystore when the \`ANDROID_KEYSTORE_*\`
+          secrets are configured, otherwise a deterministic CI test keystore so
+          builds install over each other. The exact signing path and certificate
+          for this build are recorded in the workflow run log:
+          ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          (\`BuildConfig.PRODUCTION_SIGNED\` mirrors it in-app under About).
+
+          ## Known limitations (read before use)
+          - CPU (\`llama-cpu\`) is the only supported backend. Vulkan crashes on the
+            Adreno 825 driver and OpenCL registration hangs on the test device;
+            neither is claimed or enabled by default.
+          - Reply correctness of the current CPU-pinned build has **not** been
+            device-validated since the October 2026 incoherent-reply report.
+            This is a build-verified release, not a device-validated stability claim.
+          - Bangla OCR (offline Tesseract) has no recorded real-image device result yet.
+
+          ## Build provenance
+          - Tag: ${GITHUB_REF_NAME}
+          - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          - SBOM/dependency listing and unstripped native library are CI artifacts of that run.
+          NOTES
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --title "LAI $GITHUB_REF_NAME" --notes-file release-notes.md
+          gh release upload "$GITHUB_REF_NAME" "${ASSETS[@]}" --clobber
+          gh release edit "$GITHUB_REF_NAME" --notes-file release-notes.md

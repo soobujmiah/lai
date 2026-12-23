@@ -121,9 +121,12 @@ Open PRs after cleanup: **0**. Issue #17 remains open (device qualification).
 Gate required by the owner instruction — **build succeeds ⇒ release**. The v1.0.0 tag
 is published only after: (1) consolidation PR CI green (policy, unit tests, lint,
 Kotlin/C++/APK), (2) `main` push CI green with signed release APK, (3) tag CI green.
-The GitHub Release is then created manually from the tag CI artifact (the workflow
-uploads artifacts only, per PR #49), with the APK attached and its signing type
-stated as built (`BuildConfig.PRODUCTION_SIGNED` / workflow signing step).
+The GitHub Release is created by the workflow's `publish-release` job from the tag
+CI artifact (APK attached as a permanent release asset; signing type stated in the
+generated notes and the run log). This deliberately reverses PR #49's artifact-only
+tag flow for intentional version tags — PR #49 protected against casual tags
+auto-publishing, but the owner-requested v1 distribution needs a permanent asset.
+`contents: write` is scoped to that one job; push/PR/dispatch runs never publish.
 
 Known limitations carried into the release notes, unchanged from the 2026-12-23 audit:
 CPU (`llama-cpu`) is the only supported backend; Vulkan crashes on the Adreno 825
