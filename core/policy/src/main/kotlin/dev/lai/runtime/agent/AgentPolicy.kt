@@ -25,8 +25,10 @@ class AgentPolicy {
             ToolRisk.SENSITIVE -> AuthorityLevel.SENSITIVE
             ToolRisk.ELEVATED -> AuthorityLevel.ELEVATED
         }
-        val requiresScreenAuthority = tool.name.startsWith("screen.") || tool.name == "ocr.current_screen" ||
-            (requiredAuthority >= AuthorityLevel.INTERACT && tool.name != "shell.operation")
+        // Screen tools act through the accessibility service. Device tools (timer, torch, volume,
+        // settings pages, media keys) use ordinary app APIs and need no screen authority, but every
+        // consequential one still needs the user's per-action confirmation below.
+        val requiresScreenAuthority = tool.name in BuiltInToolCatalog.accessibilityTools
         if (requiresScreenAuthority && !authority.accessibilityConnected) {
             return PolicyDecision.Deny("ACCESSIBILITY_REQUIRED", "Accessibility authority is not connected")
         }

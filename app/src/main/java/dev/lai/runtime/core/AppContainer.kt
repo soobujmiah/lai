@@ -3,6 +3,7 @@ package dev.lai.runtime.core
 import android.content.ComponentCallbacks2
 import android.content.Context
 import dev.lai.runtime.agent.AgentRuntime
+import dev.lai.runtime.agent.DeviceActions
 import dev.lai.runtime.audit.ToolAuditRepository
 import dev.lai.runtime.device.AndroidRuntimeEnvironmentProvider
 import dev.lai.runtime.history.ChatHistoryRepository
@@ -38,7 +39,7 @@ class AppContainer(context: Context) {
     val memoryEstimator = ModelMemoryEstimator()
     val runtimeEnvironment = AndroidRuntimeEnvironmentProvider(context)
     val ocrService = BanglaOcrService(context)
-    val agentRuntime = AgentRuntime(elevatedShell, shizukuController, ocrService)
+    val agentRuntime = AgentRuntime(elevatedShell, shizukuController, ocrService, DeviceActions(context))
     val workspaceRepository = WorkspaceRepository(context)
     val workspaceSettingsStore = WorkspaceSettingsStore(workspaceRepository)
     val workspaceDiscovery = WorkspaceDiscovery(workspaceRepository)
