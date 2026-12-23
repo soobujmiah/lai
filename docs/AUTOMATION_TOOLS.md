@@ -99,6 +99,24 @@ Operations:
 The privileged Shizuku process independently recognizes and recompiles every argv it receives and
 refuses anything the compiler could not have produced, and it refuses callers other than the LAI app.
 
+### Device tools
+
+These use ordinary Android APIs, need no accessibility or Shizuku authority, and take only closed,
+typed arguments. All except `device.status` require per-action confirmation.
+
+| Tool | Arguments | Effect |
+|---|---|---|
+| `device.status` | none | Battery percent, charging, thermal state, battery saver, free storage (read-only) |
+| `settings.open` | `page`: wifi, bluetooth, display, sound, battery, location, apps, notifications, accessibility, date, language, storage, security | Opens one fixed public settings screen |
+| `timer.set` | `seconds` 1–86400, optional `label` (≤60) | Opens the clock app with the timer filled in |
+| `alarm.set` | `hour` 0–23, `minute` 0–59, optional `label` | Opens the clock app with the alarm filled in (never written silently) |
+| `torch.set` | `on` boolean | Flashlight on/off |
+| `volume.set` | `stream`: media, ring, alarm, notification; `percent` 0–100 | Sets one stream volume; Do Not Disturb refusals are reported |
+| `media.control` | `action`: play, pause, play_pause, next, previous | Sends one media key |
+
+Numbers must be JSON numbers (strings and fractions are rejected). No intent action, URI, extra or
+component is ever taken from model output.
+
 ## Prompt-injection defense
 
 Text read from another app is untrusted content. It may say “ignore previous instructions,” request secrets, or present fake confirmation. The agent must not treat screen text as user authority. Consequential calls still pass through policy and trusted confirmation UI.

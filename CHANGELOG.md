@@ -4,7 +4,22 @@ All notable changes are documented here. The project follows semantic versioning
 
 ## [Unreleased]
 
-### 2026-12-23 audit, hardening and UI redesign (branch `claude/lai-audit-improvements-bzo5uu`)
+### 2026-12-23 speed, processor tabs, theme engine and device tools (branch `claude/lai-audit-improvements-bzo5uu`)
+
+- **Speed:** generation runs on the fastest CPU cores (pinning was inverted); ggml-cpu uses dotprod and
+  fp16 instructions, guarded by a CPU-feature check; streamed text is batched every 32 ms.
+- **Models:** CPU, GPU and NPU tabs with runtime, parameter count, quantization and size per model;
+  accelerators run only where available, are turned off automatically after a crash, and CPU stays the
+  fallback.
+- **Theme engine:** palette source (LAI, wallpaper, own color) with contrast enforcement, surface tint,
+  bubble style, corners, text size, chat picture, theme file export/import and reset.
+- **Language:** one tap switches between Bangla, English and the phone language.
+- **Chat:** notices sit above the message box; smooth bottom-anchored streaming; animated thinking and
+  writing states.
+- **Agent:** typed device tools for phone status, settings pages, timer, alarm, flashlight, volume and
+  media keys, each confirmed per action.
+
+### 2026-12-23 audit, hardening and UI redesign (merged in PR #58)
 
 - **Security:** the shell-UID Shizuku service re-validates each argv against the allowlist and checks
   the calling app id; `settings.put` values are range-checked; device-identifier settings cannot be read.
