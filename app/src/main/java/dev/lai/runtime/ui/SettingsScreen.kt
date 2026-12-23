@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.lai.runtime.BuildConfig
@@ -50,7 +51,6 @@ import dev.lai.runtime.ui.components.SwitchRow
 import dev.lai.runtime.ui.components.Tone
 import dev.lai.runtime.ui.theme.ThemeMode
 import dev.lai.runtime.workspace.WorkspaceGrantState
-import java.util.Locale
 
 @Composable
 fun SettingsScreen(state: MainUiState, viewModel: MainViewModel) {
@@ -309,6 +309,7 @@ private fun Chevron() {
 /** Technical runtime facts for developers. Values keep their technical identifiers on purpose. */
 @Composable
 private fun DeveloperDetails(state: MainUiState, onRunGpuProbe: () -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
     val metrics = state.lastGenerationMetrics
     val counters = state.toolProposalCounters
     val rows = buildList {
@@ -324,8 +325,8 @@ private fun DeveloperDetails(state: MainUiState, onRunGpuProbe: () -> Unit) {
                     metrics.promptTokens,
                     metrics.generatedTokens,
                     metrics.timeToFirstTokenMs,
-                    String.format(Locale.getDefault(), "%.1f", metrics.promptTokensPerSecond),
-                    String.format(Locale.getDefault(), "%.1f", metrics.decodeTokensPerSecond),
+                    String.format(locale, "%.1f", metrics.promptTokensPerSecond),
+                    String.format(locale, "%.1f", metrics.decodeTokensPerSecond),
                 ),
             )
         }

@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +60,7 @@ fun QuickSettingsSheet(
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val locale = LocalConfiguration.current.locales[0]
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // Local editing state seeded from the effective settings; committed only by an explicit button.
@@ -123,7 +125,7 @@ fun QuickSettingsSheet(
             SettingSlider(
                 label = stringResource(R.string.setting_reply_length),
                 help = stringResource(R.string.setting_reply_length_help),
-                valueLabel = String.format(Locale.getDefault(), "%d", maxNewTokens),
+                valueLabel = String.format(locale, "%d", maxNewTokens),
                 value = maxNewTokens.toFloat(),
                 range = MIN_NEW_TOKENS.toFloat()..maxNewTokensCeiling.toFloat(),
                 steps = 0,
@@ -132,7 +134,7 @@ fun QuickSettingsSheet(
             SettingSlider(
                 label = stringResource(R.string.setting_memory),
                 help = stringResource(R.string.setting_memory_help),
-                valueLabel = String.format(Locale.getDefault(), "%d", keepLastTurns),
+                valueLabel = String.format(locale, "%d", keepLastTurns),
                 value = keepLastTurns.toFloat(),
                 range = KEEP_TURNS_RANGE,
                 steps = KEEP_TURNS_STEPS,
