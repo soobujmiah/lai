@@ -3,12 +3,17 @@ package dev.lai.runtime.ui
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.lai.runtime.BuildConfig
 import dev.lai.runtime.LaiApplication
+import dev.lai.runtime.R
+import dev.lai.runtime.agent.BuiltInToolCatalog
+import dev.lai.runtime.ui.theme.ThemeMode
 import dev.lai.runtime.agent.ToolCall
 import dev.lai.runtime.agent.ToolCallParseResult
 import dev.lai.runtime.agent.ToolInstructionGate
@@ -73,7 +78,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import java.util.UUID
 
-enum class UiMode { CHAT, SCREEN_READER, AUTOMATOR }
+// ThemeMode is defined with the theme so the Activity can apply it before any screen renders.
+enum class UiMode { CHAT, MODELS, ASSIST, SETTINGS }
 
 enum class RuntimeOperation {
     NO_MODEL,
@@ -112,6 +118,8 @@ data class PendingToolProposal(
     val call: ToolCall,
     val summary: String,
     val risk: ToolRisk,
+    /** Sanitized value the reviewer must see (label, text, package…); rendered by localized UI. */
+    val reviewTarget: String? = null,
 )
 
 private data class ScheduledLoad(
@@ -142,7 +150,8 @@ data class MainUiState(
     val messages: List<ChatMessage> = listOf(
         ChatMessage(
             fromUser = false,
-            text = "আসসালামু আলাইকুম — আমি LAI। একটি লোকাল মডেল যুক্ত হলে বাংলা বা English-এ সাহায্য করতে পারব।",
+            // Fixed first entry kept for history compatibility; the UI shows a localized welcome.
+            text = "",
             contextEligible = false,
         ),
     ),
@@ -150,7 +159,9 @@ data class MainUiState(
     val accessibilityConnected: Boolean = false,
     val shizukuState: ShizukuState = ShizukuState.Unavailable,
     val developerMode: Boolean = false,
-    val settingsVisible: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** Readable result of the last screen-reading action, shown on the Assist screen. */
+    val assistResult: String? = null,
     val installedModels: List<InstalledModel> = emptyList(),
     val supportedModels: List<ReviewedModel> = ReviewedModelCatalog.all,
     val recommendedModel: ReviewedModel = ReviewedModelCatalog.recommendedCpuBaseline,
@@ -225,8 +236,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     private val _state = MutableStateFlow(
         MainUiState(
-            runtimeDetail = "Probing native runtime…",
+            runtimeDetail = application.getString(R.string.dev_runtime_probing),
             environmentDetail = environmentSummary(container.runtimeEnvironment.snapshot()),
+            catalogStatus = application.getString(R.string.catalog_embedded),
+            themeMode = UiPreferences(application).themeMode,
         ),
     )
     val state: StateFlow<MainUiState> = _state.asStateFlow()
@@ -278,7 +291,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(
                         thermalGovernorDetail = decision.reason,
                         notice = if (decision.reason != null && decision.reason != previous?.reason) {
-                            decision.reason
+                            s(
+                                when {
+                                    decision.admitNewGeneration -> R.string.notice_thermal_reduced
+                                    thermal >= ThermalState.CRITICAL -> R.string.notice_thermal_critical
+                                    else -> R.string.notice_thermal_hot
+                                },
+                            )
                         } else {
                             it.notice
                         },
@@ -311,7 +330,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 operation = RuntimeOperation.IDLE,
                                 activeModelId = null,
                                 lastGenerationMetrics = null,
-                                notice = "Model unloaded to protect the device under memory pressure",
+                                notice = s(R.string.notice_unloaded_memory),
                             )
                         }
                     }
@@ -361,12 +380,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 },
             )
             val notice = granted.fold(
-                onSuccess = { "Workspace folder connected • $status" },
-                onFailure = { error ->
-                    "Workspace folder was not connected: " +
-                        (error.message ?: "permission could not be kept")
-                },
+                onSuccess = { s(R.string.notice_workspace_connected) },
+                onFailure = { error -> failure(R.string.notice_workspace_not_connected, error) },
             )
+            LaiLog.d("LAI-workspace", "Workspace refresh: $status")
             _state.update { it.copy(notice = notice) }
             if (granted.isSuccess) {
                 // Import right away so a freshly granted folder's models/ appears as Installed.
@@ -382,7 +399,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             container.workspaceRepository.revoke()
             workspace.refresh()
             _state.update {
-                it.copy(notice = "Workspace folder disconnected; built-in defaults are in use")
+                it.copy(notice = s(R.string.notice_workspace_disconnected))
             }
         }
     }
@@ -396,14 +413,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** "Apply once": affects the next reply only and never mutates saved defaults. */
     fun applyQuickSettings(llm: LlmSettings) {
         val message = workspace.applyOnce(llm)
-        _state.update { it.copy(notice = message) }
+        LaiLog.d("LAI-settings", "Apply once: $message")
+        val armed = workspace.state.value.overrideArmed
+        _state.update {
+            it.copy(notice = s(if (armed) R.string.notice_settings_once else R.string.notice_settings_rejected))
+        }
     }
 
     /** "Save default": validated, then persisted through the exact-schema store. */
     fun saveDefaultSettings(document: SettingsDocumentV1) {
         viewModelScope.launch {
             val message = workspace.saveDefaults(document)
-            _state.update { it.copy(notice = message) }
+            LaiLog.d("LAI-settings", "Save defaults: $message")
+            val saved = workspace.state.value.session.saved == document
+            val granted = workspace.state.value.granted
+            _state.update {
+                it.copy(
+                    notice = s(
+                        when {
+                            !saved -> R.string.notice_settings_not_saved
+                            granted -> R.string.notice_settings_saved_folder
+                            else -> R.string.notice_settings_saved_device
+                        },
+                    ),
+                )
+            }
         }
     }
 
@@ -411,7 +445,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun resetSettings() {
         viewModelScope.launch {
             val message = workspace.resetDefaults()
-            _state.update { it.copy(notice = message) }
+            LaiLog.d("LAI-settings", "Reset: $message")
+            _state.update { it.copy(notice = s(R.string.notice_settings_reset)) }
         }
     }
 
@@ -424,32 +459,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val reviewed = state.value.supportedModels.associate { it.sha256.lowercase() to it.id }
             val message = workspace.discoverModels(reviewed)
-            _state.update { it.copy(notice = message) }
+            LaiLog.d("LAI-workspace", "Scan: $message")
+            val current = workspace.state.value
+            _state.update {
+                it.copy(
+                    notice = when {
+                        !current.granted -> s(R.string.notice_workspace_grant_first)
+                        message.startsWith("Workspace scan failed") -> s(R.string.notice_workspace_scan_failed)
+                        else -> s(
+                            R.string.notice_workspace_scan_done,
+                            current.reviewedModelCount,
+                            current.localUnreviewedModelCount,
+                        )
+                    },
+                )
+            }
             importWorkspaceModels()
         }
     }
 
-    fun setMode(mode: UiMode) = _state.update { it.copy(mode = mode, settingsVisible = false, notice = null) }
+    fun setMode(mode: UiMode) = _state.update { it.copy(mode = mode) }
     fun setInput(value: String) = _state.update { it.copy(input = value) }
-    fun toggleSettings() = _state.update { it.copy(settingsVisible = !it.settingsVisible) }
+
+    /** Persists the appearance choice; the Activity re-themes immediately from state. */
+    fun setThemeMode(mode: ThemeMode) {
+        UiPreferences(getApplication<Application>()).themeMode = mode
+        _state.update { it.copy(themeMode = mode) }
+    }
+
+    /**
+     * Opens Android's per-app language page (Android 13+), where the user can run LAI in Bangla
+     * or English independently of the phone language. Older versions open the app's info page.
+     */
+    fun openLanguageSettings() {
+        val app = getApplication<Application>()
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.fromParts("package", app.packageName, null))
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null))
+        }
+        runCatching { app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .onFailure { error ->
+                LaiLog.w("LAI-app", "Language settings could not be opened: ${error.message}")
+                _state.update { it.copy(notice = s(R.string.notice_language_unavailable)) }
+            }
+    }
     fun setDeveloperMode(enabled: Boolean) {
         LaiLog.i("LAI-app", "Developer mode enabled=$enabled")
         _state.update { it.copy(developerMode = enabled) }
     }
     fun setToolProposalsEnabled(enabled: Boolean) {
         if (enabled && !state.value.toolAuditIntegrityValid) {
-            _state.update { it.copy(notice = "Persistent tool audit is unavailable; action proposals remain disabled") }
+            _state.update { it.copy(notice = s(R.string.notice_audit_unavailable)) }
             return
         }
         _state.update {
             it.copy(
                 toolProposalsEnabled = enabled,
                 pendingToolProposal = if (enabled) it.pendingToolProposal else null,
-                notice = if (enabled) {
-                    "Local action proposals enabled; every proposed tool still requires one-time review"
-                } else {
-                    "Local action proposals disabled"
-                },
+                notice = s(if (enabled) R.string.notice_proposals_on else R.string.notice_proposals_off),
             )
         }
     }
@@ -460,7 +528,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshSupportedModels() {
         if (state.value.catalogRefreshing) return
-        _state.update { it.copy(catalogRefreshing = true, catalogStatus = "Checking signed catalog…") }
+        _state.update { it.copy(catalogRefreshing = true, catalogStatus = s(R.string.catalog_checking)) }
         viewModelScope.launch {
             container.modelCatalogRepository.refresh()
                 .onSuccess { snapshot ->
@@ -470,8 +538,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update {
                         it.copy(
                             catalogRefreshing = false,
-                            catalogStatus = "Web catalog unavailable; verified offline list retained",
-                            notice = error.message ?: "Catalog refresh failed",
+                            catalogStatus = s(R.string.catalog_web_unavailable),
+                            notice = failure(R.string.notice_catalog_failed, error),
                         )
                     }
                 }
@@ -580,7 +648,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (imported > 0) {
                 refreshModels()
                 _state.update {
-                    it.copy(notice = "$imported model(s) imported from the workspace folder")
+                    it.copy(notice = s(R.string.notice_workspace_imported, imported))
                 }
             }
         } finally {
@@ -613,7 +681,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     toolAuditIntegrityValid = snapshot.integrityValid,
                     toolProposalsEnabled = if (snapshot.integrityValid) it.toolProposalsEnabled else false,
                     notice = if (snapshot.integrityValid) it.notice else {
-                        "Local action proposals disabled because the persistent audit failed verification"
+                        s(R.string.notice_audit_failed_disabled)
                     },
                 )
             }
@@ -623,9 +691,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun applyCatalog(models: List<ReviewedModel>, source: CatalogSource) {
         val safeModels = models.ifEmpty { ReviewedModelCatalog.all }
         val sourceLabel = when (source) {
-            CatalogSource.EMBEDDED -> "Embedded supported-model list available offline"
-            CatalogSource.VERIFIED_CACHE -> "Verified cached model list available offline"
-            CatalogSource.SIGNED_WEB -> "Signed web model list verified and cached"
+            CatalogSource.EMBEDDED -> s(R.string.catalog_embedded)
+            CatalogSource.VERIFIED_CACHE -> s(R.string.catalog_cached)
+            CatalogSource.SIGNED_WEB -> s(R.string.catalog_signed_web)
         }
         _state.update {
             it.copy(
@@ -641,10 +709,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val prompt = state.value.input.trim()
         if (prompt.isEmpty() || state.value.busy || state.value.pendingToolProposal != null) return
         val immediateMessage = when {
-            state.value.installedModels.isEmpty() ->
-                "লোকাল মডেল এখনো ইনস্টল করা নেই। Settings থেকে একটি supported model ডাউনলোড করুন।"
-            state.value.activeModelId == null ->
-                "মডেল ইনস্টল করা আছে। Settings থেকে মডেলটি Load করুন।"
+            state.value.installedModels.isEmpty() -> s(R.string.chat_no_model_installed)
+            state.value.activeModelId == null -> s(R.string.chat_model_not_loaded)
             else -> null
         }
         if (immediateMessage != null) {
@@ -660,17 +726,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        _state.update {
-            it.copy(
-                input = "",
-                messages = it.messages + ChatMessage(true, prompt) + ChatMessage(false, ""),
-                operation = RuntimeOperation.GENERATING,
-                lastGenerationMetrics = null,
-                // First token on a 1.5B CPU model can take several seconds while the prompt is
-                // processed. Say so, instead of showing an empty bubble that looks broken.
-                notice = "Thinking locally… the first words can take a few seconds.",
-            )
-        }
+        // The thermal check runs BEFORE the transcript enters the generating state. It used to run
+        // after, which appended the prompt twice, left an empty reply bubble behind and kept the
+        // app stuck in GENERATING (busy) with no way to recover except restarting the app.
         // Thermal admission. The scheduler already gates model LOAD on heat, but a long chat can
         // heat the device after loading and nothing re-checked it. Field report: sustained
         // generation made the phone hot with no warning anywhere in the UI.
@@ -683,14 +741,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         ChatMessage(true, prompt, contextEligible = false) +
                         ChatMessage(
                             fromUser = false,
-                            text = "ফোন গরম হয়ে গেছে, তাই উত্তর তৈরি বন্ধ রাখা হলো। কিছুক্ষণ ঠান্ডা হতে দিন।\n\n" +
-                                "Paused because the device is too hot. Let it cool for a moment and try again.",
+                            text = s(R.string.chat_paused_hot),
                             contextEligible = false,
                         ),
-                    notice = "Generation paused to protect the device (thermal ${thermal.name})",
+                    notice = s(R.string.notice_paused_hot),
                 )
             }
+            persistChat()
             return
+        }
+
+        _state.update {
+            it.copy(
+                input = "",
+                messages = it.messages + ChatMessage(true, prompt) + ChatMessage(false, ""),
+                operation = RuntimeOperation.GENERATING,
+                lastGenerationMetrics = null,
+                // The empty assistant bubble renders a "thinking" indicator until the first token,
+                // so no extra notice is needed while the prompt is processed.
+            )
         }
 
         // Consume any armed "Apply once" override here, so it spends itself on exactly one reply.
@@ -726,10 +795,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (cancelled: CancellationException) {
                 restoreAfterStoppedGeneration(
-                    if (state.value.activeModelId != null) "Generation stopped locally" else "Generation stopped",
+                    s(R.string.notice_generation_stopped),
                 )
             } catch (error: Exception) {
-                markGenerationFailed(error.message ?: "Generation failed")
+                markGenerationFailed(error.message ?: "generation failed")
             } finally {
                 generationJob = null
             }
@@ -739,7 +808,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun cancelGeneration() {
         if (state.value.operation != RuntimeOperation.GENERATING) return
         LaiLog.i("LAI-llm", "Generation stop requested by user")
-        _state.update { it.copy(operation = RuntimeOperation.CANCELLING, notice = "Stopping generation…") }
+        _state.update { it.copy(operation = RuntimeOperation.CANCELLING) }
         val cancelled = generationJob
         cancelled?.cancel(CancellationException("User stopped generation"))
 
@@ -759,7 +828,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 withTimeoutOrNull(CANCEL_GRACE_MS) { cancelled.join() } != null
             if (state.value.operation != RuntimeOperation.CANCELLING) return@launch
             if (exited) {
-                restoreAfterStoppedGeneration("Generation stopped locally")
+                restoreAfterStoppedGeneration(s(R.string.notice_generation_stopped))
             } else {
                 // The native call has not returned yet. Do NOT close the engine: unloading the
                 // model here made every Stop cost a 2.6 s reload and left the next message
@@ -774,7 +843,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update {
                     it.copy(
                         operation = if (it.activeModelId != null) RuntimeOperation.READY else RuntimeOperation.IDLE,
-                        notice = "Generation is still finishing in the background; the model stays loaded.",
+                        notice = s(R.string.notice_generation_finishing),
                     )
                 }
                 markLastAssistantContextIneligible()
@@ -850,12 +919,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     lastGenerationMetrics = event.metrics,
                     performanceHistory = performance,
                     toolProposalCounters = proposalCounters,
-                    notice = "Generated ${event.tokensGenerated} tokens locally",
+                    notice = null,
                 )
                 is ToolCallParseResult.Accepted -> latest.copy(
                     messages = replaceLastToolTurn(
                         latest.messages,
-                        "Proposed local action: ${proposal.confirmationSummary}",
+                        s(R.string.chat_action_proposed),
                     ),
                     operation = RuntimeOperation.READY,
                     lastGenerationMetrics = event.metrics,
@@ -865,19 +934,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         call = proposal.call,
                         summary = proposal.confirmationSummary,
                         risk = proposal.definition.risk,
+                        reviewTarget = BuiltInToolCatalog.reviewTarget(proposal.call),
                     ),
-                    notice = "Nothing has run; review the model-proposed action",
+                    notice = null,
                 )
                 is ToolCallParseResult.Rejected -> latest.copy(
                     messages = replaceLastToolTurn(
                         latest.messages,
-                        "LAI rejected an invalid model-proposed action.",
+                        s(R.string.chat_action_rejected),
                     ),
                     operation = RuntimeOperation.READY,
                     lastGenerationMetrics = event.metrics,
                     performanceHistory = performance,
                     toolProposalCounters = proposalCounters,
-                    notice = proposal.message,
+                    notice = s(R.string.notice_action_rejected),
                 )
             }
         }
@@ -891,7 +961,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 pendingToolProposal = null,
                 operation = RuntimeOperation.AUTOMATING,
-                notice = "Recording one-time approval before local execution…",
+                notice = null,
             )
         }
         viewModelScope.launch {
@@ -908,8 +978,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     LaiLog.e("LAI-audit", "Tool approval audit failed: unknown audit error")
                 }
-                val message = "Action not run because approval audit failed: " +
-                    (approval.exceptionOrNull()?.message ?: "unknown audit error")
+                val auditError = approval.exceptionOrNull()?.message ?: "unknown audit error"
+                val message = s(R.string.chat_action_audit_failed)
                 _state.update {
                     it.copy(
                         messages = it.messages + ChatMessage(false, message, contextEligible = false),
@@ -918,7 +988,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         toolProposalsEnabled = false,
                         toolAuditHistory = verified.records.takeLast(MAX_TOOL_AUDIT_RECORDS),
                         toolAuditIntegrityValid = verified.integrityValid,
-                        toolAuditStatus = "$message • ${verified.detail}",
+                        toolAuditStatus = "$auditError • ${verified.detail}",
                     )
                 }
                 return@launch
@@ -928,7 +998,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     toolAuditHistory = approvedSnapshot.records.takeLast(MAX_TOOL_AUDIT_RECORDS),
                     toolAuditStatus = approvedSnapshot.detail,
-                    notice = "Approval recorded; running the exact validated action once…",
+                    notice = null,
                 )
             }
             val result = container.agentRuntime.execute(proposal.call, userConfirmed = true)
@@ -944,9 +1014,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             val completionSnapshot = completion.getOrNull()
             val resultText = if (result.success) {
-                "Approved action completed locally: ${proposal.summary}"
+                s(R.string.chat_action_done)
             } else {
-                "Approved action was not completed: ${result.error?.message ?: "tool failed"}"
+                failureText(R.string.chat_action_failed, result.error?.message)
             }
             val auditWarning = completion.exceptionOrNull()?.message
             if (auditWarning != null) {
@@ -957,7 +1027,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     messages = it.messages + ChatMessage(false, resultText, contextEligible = false),
                     operation = if (it.activeModelId != null) RuntimeOperation.READY else RuntimeOperation.IDLE,
-                    notice = if (auditWarning == null) resultText else "$resultText • audit completion failed",
+                    notice = if (auditWarning == null) null else s(R.string.notice_audit_completion_failed),
                     toolAuditHistory = (
                         completionSnapshot?.records ?: verifiedAfterFailure?.records ?: approvedSnapshot.records
                     ).takeLast(MAX_TOOL_AUDIT_RECORDS),
@@ -981,10 +1051,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 pendingToolProposal = null,
                 messages = it.messages + ChatMessage(
                     fromUser = false,
-                    text = "Proposed action was not run.",
+                    text = s(R.string.chat_action_denied),
                     contextEligible = false,
                 ),
-                notice = "Action denied; no Android authority was invoked",
+                notice = null,
             )
         }
         viewModelScope.launch {
@@ -1010,7 +1080,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         toolAuditHistory = verified.records.takeLast(MAX_TOOL_AUDIT_RECORDS),
                         toolAuditIntegrityValid = verified.integrityValid,
                         toolAuditStatus = "Audit denial record failed: ${error?.message} • ${verified.detail}",
-                        notice = "Action was denied and not run, but its audit record could not be stored",
+                        notice = s(R.string.notice_denial_audit_failed),
                     )
                 }
             }
@@ -1031,7 +1101,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 trimmedConversationTurns = 0,
                 windowedConversationTurns = 0,
                 lastGenerationMetrics = null,
-                notice = "Conversation cleared locally",
+                notice = null,
             )
         }
     }
@@ -1070,7 +1140,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val session = container.chatHistoryRepository.load(id)
             if (session == null) {
-                _state.update { it.copy(notice = "Saved chat could not be opened", chatHistoryVisible = false) }
+                _state.update { it.copy(notice = s(R.string.notice_chat_open_failed), chatHistoryVisible = false) }
                 return@launch
             }
             currentChatId = session.id
@@ -1084,7 +1154,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     trimmedConversationTurns = 0,
                     windowedConversationTurns = 0,
                     lastGenerationMetrics = null,
-                    notice = "Chat restored — it continues locally from where it stopped",
+                    notice = null,
                 )
             }
         }
@@ -1186,7 +1256,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val last = updated.lastOrNull()
             if (last != null && !last.fromUser) {
                 updated[updated.lastIndex] = last.copy(
-                    text = last.text.ifBlank { "Inference failed: $message" },
+                    text = last.text.ifBlank { failureText(R.string.chat_reply_failed, message) },
                     contextEligible = false,
                 )
                 val userIndex = updated.lastIndex - 1
@@ -1194,7 +1264,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     updated[userIndex] = updated[userIndex].copy(contextEligible = false)
                 }
             }
-            it.copy(messages = updated, operation = RuntimeOperation.ERROR, notice = message)
+            it.copy(
+                messages = updated,
+                operation = RuntimeOperation.ERROR,
+                notice = failureText(R.string.notice_reply_failed, message),
+            )
         }
         persistChat()
         // If an accelerator (GPU) was active and the native driver failed, reload the same model
@@ -1233,11 +1307,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     operation = if (reloaded) RuntimeOperation.READY else RuntimeOperation.ERROR,
                     activeModelId = if (reloaded) modelId else null,
                     schedulerDetail = if (reloaded) "LLAMA-CPU: switched after accelerator failure" else it.schedulerDetail,
-                    notice = if (reloaded) {
-                        "The GPU backend failed on this device; switched to CPU for the next attempt."
-                    } else {
-                        "The GPU backend failed and the CPU reload also failed."
-                    },
+                    notice = s(if (reloaded) R.string.notice_gpu_fallback else R.string.notice_gpu_fallback_failed),
                 )
             }
             if (reloaded) {
@@ -1296,21 +1366,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun inspectScreen() {
         if (state.value.busy) return
-        _state.update { it.copy(operation = RuntimeOperation.AUTOMATING, notice = null) }
+        _state.update { it.copy(operation = RuntimeOperation.AUTOMATING, assistResult = null) }
         viewModelScope.launch {
             val result = container.agentRuntime.execute(
                 ToolCall(UUID.randomUUID().toString(), "screen.snapshot", buildJsonObject { }),
             )
-            val notice = if (result.success) {
-                val count = result.output["snapshot"]?.toString()?.length ?: 0
-                "Screen structure captured safely ($count JSON characters)."
+            val text = if (result.success) {
+                val nodes = countSnapshotNodes(result.output["snapshot"])
+                s(R.string.assist_inspect_done, nodes)
             } else {
-                result.error?.message ?: "Screen inspection failed"
+                failureText(R.string.assist_inspect_failed, result.error?.message)
             }
             _state.update {
                 it.copy(
                     operation = if (it.activeModelId != null) RuntimeOperation.READY else RuntimeOperation.IDLE,
-                    notice = notice,
+                    assistResult = text,
                 )
             }
         }
@@ -1318,16 +1388,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun readCurrentScreen() {
         if (state.value.busy) return
-        _state.update { it.copy(operation = RuntimeOperation.READING_SCREEN, notice = null) }
+        _state.update { it.copy(operation = RuntimeOperation.READING_SCREEN, assistResult = null) }
         viewModelScope.launch {
             val result = container.agentRuntime.execute(
                 ToolCall(UUID.randomUUID().toString(), "ocr.current_screen", buildJsonObject { }),
             )
+            val text = if (result.success) {
+                val recognized = runCatching {
+                    (result.output["ocr"] as? kotlinx.serialization.json.JsonObject)
+                        ?.get("fullText")
+                        ?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                }.getOrNull().orEmpty().trim()
+                recognized.ifEmpty { s(R.string.assist_ocr_empty) }
+            } else {
+                failureText(R.string.assist_ocr_failed, result.error?.message)
+            }
             _state.update {
                 it.copy(
                     operation = if (it.activeModelId != null) RuntimeOperation.READY else RuntimeOperation.IDLE,
-                    notice = if (result.success) result.output.toString()
-                    else result.error?.message ?: "OCR failed",
+                    assistResult = text,
                 )
             }
         }
@@ -1359,7 +1438,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         LaiLog.i("LAI-model", "Loading model id=$modelId" + (forcedBackend?.let { " forcedBackend=${it.value}" } ?: ""))
         _state.update {
-            it.copy(operation = RuntimeOperation.LOADING, notice = "Checking device resources for ${model.displayName}…")
+            it.copy(operation = RuntimeOperation.LOADING, notice = null)
         }
         // Dispatchers.IO: `capabilities` below is only guaranteed already-memoized-and-safe on the
         // main thread once the init-time warm-up has completed. Loading is user-triggered and can
@@ -1463,7 +1542,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         environmentDetail = environmentSummary(load.environment),
                         estimatedPeakBytes = load.estimatedPeakBytes,
                         lastModelLoadMs = load.loadMs,
-                        notice = "${model.displayName} loaded locally in ${load.loadMs} ms on ${load.backend.value.uppercase()}",
+                        notice = s(R.string.notice_model_loaded, model.displayName),
                     )
                 }
             }.onFailure { error ->
@@ -1473,7 +1552,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         operation = RuntimeOperation.ERROR,
                         activeModelId = null,
                         schedulerDetail = "Load rejected: ${error.message ?: "unknown reason"}",
-                        notice = error.message ?: "Model loading failed",
+                        notice = failure(R.string.notice_model_load_failed, error),
                     )
                 }
             }
@@ -1634,14 +1713,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteModel(modelId: String) {
         if (state.value.busy) return
         if (state.value.activeModelId == modelId) {
-            _state.update { it.copy(notice = "Unload the model before deleting it") }
+            _state.update { it.copy(notice = s(R.string.notice_unload_before_delete)) }
             return
         }
         viewModelScope.launch {
             val removed = container.modelRepository.delete(modelId)
             LaiLog.i("LAI-model", "Model delete id=$modelId removed=$removed")
             _state.update {
-                it.copy(notice = if (removed) "Model deleted from this device" else "Model was not found")
+                it.copy(notice = s(if (removed) R.string.notice_model_deleted else R.string.notice_model_not_found))
             }
             refreshModels()
         }
@@ -1656,7 +1735,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 activeModelId = null,
                 lastModelLoadMs = null,
                 lastGenerationMetrics = null,
-                notice = "Model unloaded",
+                notice = s(R.string.notice_model_unloaded),
             )
         }
     }
@@ -1666,11 +1745,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun installSupportedModel(modelId: String) {
         val model = state.value.supportedModels.firstOrNull { it.id == modelId }
             ?: run {
-                _state.update { it.copy(notice = "Supported model is no longer in the verified catalog") }
+                _state.update { it.copy(notice = s(R.string.notice_model_not_in_catalog)) }
                 return
             }
         if (state.value.installedModels.any { it.id == model.id }) {
-            _state.update { it.copy(notice = "${model.displayName} is already installed") }
+            _state.update { it.copy(notice = s(R.string.notice_model_already_installed, model.displayName)) }
             return
         }
         startModelDownload(model.toModelSpec())
@@ -1680,13 +1759,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (state.value.busy) return
         val model = state.value.installedModels.firstOrNull { it.id == modelId }
             ?: run {
-                _state.update { it.copy(notice = "Installed model was not found") }
+                _state.update { it.copy(notice = s(R.string.notice_model_not_found)) }
                 return
             }
         _state.update {
             it.copy(
                 operation = RuntimeOperation.EXPORTING,
-                notice = "Creating uninstall-safe model copy…",
+                notice = s(R.string.notice_copy_creating),
                 downloadProgress = DownloadProgress(0, model.bytes),
             )
         }
@@ -1700,7 +1779,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update {
                         it.copy(
                             operation = if (it.activeModelId != null) RuntimeOperation.READY else RuntimeOperation.IDLE,
-                            notice = "Retained GGUF copy verified. It will survive LAI uninstall.",
+                            notice = s(R.string.notice_copy_done),
                             downloadProgress = null,
                         )
                     }
@@ -1709,7 +1788,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _state.update {
                         it.copy(
                             operation = RuntimeOperation.ERROR,
-                            notice = error.message ?: "Model export failed",
+                            notice = failure(R.string.notice_copy_failed, error),
                             downloadProgress = null,
                         )
                     }
@@ -1723,7 +1802,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _state.update {
             it.copy(
                 operation = RuntimeOperation.IMPORTING,
-                notice = "Verifying selected model locally…",
+                notice = s(R.string.notice_import_verifying),
                 downloadProgress = DownloadProgress(0, reviewed.bytes),
             )
         }
@@ -1737,7 +1816,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update {
                     it.copy(
                         operation = if (it.activeModelId != null) RuntimeOperation.READY else RuntimeOperation.IDLE,
-                        notice = "Imported and verified ${model.displayName}",
+                        notice = s(R.string.notice_import_done, model.displayName),
                         downloadProgress = null,
                     )
                 }
@@ -1746,7 +1825,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update {
                     it.copy(
                         operation = RuntimeOperation.ERROR,
-                        notice = error.message ?: "Import failed",
+                        notice = failure(R.string.notice_import_failed, error),
                         downloadProgress = null,
                     )
                 }
@@ -1792,7 +1871,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.modelDownloadCoordinator.stop(id)
         val resumedMb = (state.value.downloadProgress?.downloadedBytes ?: 0L) / 1_048_576
         _state.update {
-            it.copy(notice = "Download paused — Download again resumes from $resumedMb MB")
+            it.copy(notice = s(R.string.notice_download_paused, resumedMb))
         }
     }
 
@@ -1802,7 +1881,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.modelDownloadCoordinator.stop(id)
         viewModelScope.launch {
             container.modelRepository.discardPartial(id)
-            _state.update { it.copy(notice = "Download cancelled and partial data removed") }
+            _state.update { it.copy(notice = s(R.string.notice_download_cancelled)) }
         }
     }
 
@@ -1819,7 +1898,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     operation = RuntimeOperation.DOWNLOADING,
                     downloadProgress = active.progress ?: DownloadProgress(0, null),
                     downloadingModelId = active.modelId,
-                    notice = "Resumed watching a download that continued in the background",
+                    notice = s(R.string.notice_download_resumed),
                 )
             }
             watchDownload(active.modelId)
@@ -1847,7 +1926,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         _state.update {
                             it.copy(
                                 operation = if (it.activeModelId != null) RuntimeOperation.READY else RuntimeOperation.IDLE,
-                                notice = "Model installed and verified",
+                                notice = s(R.string.notice_download_done),
                                 modelName = "",
                                 modelUrl = "",
                                 modelSha = "",
@@ -1863,7 +1942,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         _state.update {
                             it.copy(
                                 operation = RuntimeOperation.ERROR,
-                                notice = status.failureReason ?: "Download failed",
+                                notice = failureText(R.string.notice_download_failed, status.failureReason),
                                 downloadProgress = null,
                                 downloadingModelId = null,
                             )
@@ -1910,7 +1989,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update {
                     it.copy(
                         diagnosticsStatus = "Diagnostics JSON exported by explicit user action",
-                        notice = "Privacy-filtered diagnostics exported",
+                        notice = s(R.string.notice_diagnostics_exported),
                     )
                 }
             }.onFailure { error ->
@@ -1918,7 +1997,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update {
                     it.copy(
                         diagnosticsStatus = "Last export failed",
-                        notice = error.message ?: "Diagnostics export failed",
+                        notice = failure(R.string.notice_diagnostics_failed, error),
                     )
                 }
             }
@@ -1945,7 +2024,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update {
                     it.copy(
                         diagnosticsStatus = "Diagnostic log exported by explicit user action",
-                        notice = "Diagnostic log exported (secrets redacted)",
+                        notice = s(R.string.notice_log_exported),
                     )
                 }
             }.onFailure { error ->
@@ -1953,7 +2032,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _state.update {
                     it.copy(
                         diagnosticsStatus = "Last log export failed",
-                        notice = error.message ?: "Diagnostic log export failed",
+                        notice = failure(R.string.notice_log_failed, error),
                     )
                 }
             }
@@ -2103,6 +2182,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    /** Localized string from app resources (current app locale). */
+    private fun s(@StringRes id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
+
+    /**
+     * Localized failure sentence. Lower layers report technical English details; those are shown
+     * only in Developer Mode so ordinary Bangla/English screens never mix languages.
+     */
+    private fun failureText(@StringRes id: Int, detail: String?): String {
+        val base = s(id)
+        if (!detail.isNullOrBlank()) LaiLog.w("LAI-app", "${base.length}-char failure notice; detail: $detail")
+        return if (state.value.developerMode && !detail.isNullOrBlank()) "$base\n$detail" else base
+    }
+
+    private fun failure(@StringRes id: Int, error: Throwable): String = failureText(id, error.message)
+
+    private fun countSnapshotNodes(element: kotlinx.serialization.json.JsonElement?): Int =
+        ((element as? kotlinx.serialization.json.JsonObject)?.get("nodes") as? kotlinx.serialization.json.JsonArray)
+            ?.size ?: 0
 
     override fun onCleared() {
         container.inferenceEngine.close()

@@ -13,6 +13,7 @@
     android:allowBackup="false"
     android:icon="@drawable/ic_lai"
     android:label="@string/app_name"
+    android:localeConfig="@xml/locales_config"
     android:roundIcon="@drawable/ic_lai"
     android:supportsRtl="true"
     android:theme="@style/Theme.Lai"

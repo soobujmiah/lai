@@ -123,7 +123,7 @@ fun QuickSettingsSheet(
             SettingSlider(
                 label = stringResource(R.string.setting_reply_length),
                 help = stringResource(R.string.setting_reply_length_help),
-                valueLabel = "$maxNewTokens",
+                valueLabel = String.format(Locale.getDefault(), "%d", maxNewTokens),
                 value = maxNewTokens.toFloat(),
                 range = MIN_NEW_TOKENS.toFloat()..maxNewTokensCeiling.toFloat(),
                 steps = 0,
@@ -132,7 +132,7 @@ fun QuickSettingsSheet(
             SettingSlider(
                 label = stringResource(R.string.setting_memory),
                 help = stringResource(R.string.setting_memory_help),
-                valueLabel = "$keepLastTurns",
+                valueLabel = String.format(Locale.getDefault(), "%d", keepLastTurns),
                 value = keepLastTurns.toFloat(),
                 range = KEEP_TURNS_RANGE,
                 steps = KEEP_TURNS_STEPS,
@@ -196,7 +196,7 @@ private fun SettingSlider(
 
 private fun round2(value: Float): Float = Math.round(value * 100f) / 100f
 
-private fun decimal(value: Float): String = String.format(Locale.US, "%.2f", value)
+private fun decimal(value: Float): String = String.format(Locale.getDefault(), "%.2f", value)
 
 // Mirrors of the validated ranges in SettingsPolicy; the sheet cannot produce a rejected document.
 private val TEMPERATURE_RANGE = 0.0f..2.0f

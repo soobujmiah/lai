@@ -116,4 +116,25 @@ class ToolCallParserTest {
             BuiltInToolCatalog.definitions.map { it.name }.distinct().size,
         )
     }
+
+    @Test
+    fun `review target exposes only the sanitized value the user must see`() {
+        val typed = ToolCallParser().parse(
+            """{"id":"call-1","name":"screen.type","arguments":{"selector":{"viewId":"a:id/x"},"text":"হ্যালো\u202Eabc"}}""",
+        ) as ToolCallParseResult.Accepted
+        val target = BuiltInToolCatalog.reviewTarget(typed.call)
+        org.junit.Assert.assertNotNull(target)
+        org.junit.Assert.assertFalse(target!!.contains('\u202E'))
+        org.junit.Assert.assertTrue(target.startsWith("হ্যালো"))
+
+        val launch = ToolCallParser().parse(
+            """{"id":"call-2","name":"app.launch","arguments":{"package":"com.example.app"}}""",
+        ) as ToolCallParseResult.Accepted
+        org.junit.Assert.assertEquals("com.example.app", BuiltInToolCatalog.reviewTarget(launch.call))
+
+        val snapshot = ToolCallParser().parse(
+            """{"id":"call-3","name":"screen.snapshot","arguments":{}}""",
+        ) as ToolCallParseResult.Accepted
+        org.junit.Assert.assertNull(BuiltInToolCatalog.reviewTarget(snapshot.call))
+    }
 }
