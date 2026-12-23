@@ -79,10 +79,17 @@ presence or node access alone never grants support.
    `vkCmdBindPipeline+0x4` — see
    `2026-09-03-redmi-turbo-4-pro-vulkan-warptile-clamp-crash.md`).
 
-GPU-enabled qualification build (from the Actions tab, `android_build.yml`
-manual dispatch): `enable_opencl=true`,
-`validated_accelerators=llama-vulkan,llama-opencl`. Experimental only; not
-evidence of support.
+GPU-enabled qualification build (manual dispatch of `android_build.yml`):
+`enable_opencl=true`, `validated_accelerators=llama-vulkan,llama-opencl`.
+Experimental only; not evidence of support.
+
+**Dispatch must be manual:** on 2026-12-23 the release-automation token's
+dispatch attempt failed with HTTP 403 (`Resource not accessible by
+integration` — the token lacks `actions:write`). The repo owner starts it from
+the Actions tab → *Android build* → *Run workflow* (branch `main`,
+`build_type=release`, `enable_opencl=true`,
+`validated_accelerators=llama-vulkan,llama-opencl`), then downloads the APK
+from that run's artifacts.
 
 ## Superseded
 
