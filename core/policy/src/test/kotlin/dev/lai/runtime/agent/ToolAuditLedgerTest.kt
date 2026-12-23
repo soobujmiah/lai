@@ -124,4 +124,34 @@ class ToolAuditLedgerTest {
             }.isFailure,
         )
     }
+
+    @Test
+    fun `a new segment continues the chain from the archived tail anchor`() {
+        val first = ledger.append(emptyList(), call, ToolRisk.INTERACTION, ToolAuditOutcome.USER_APPROVED, "event-1001", 1)
+        val second = ledger.append(listOf(first), call, ToolRisk.INTERACTION, ToolAuditOutcome.EXECUTION_SUCCEEDED, "event-1002", 2)
+        val archived = listOf(first, second)
+        org.junit.Assert.assertFalse(ledger.hasPendingApproval(archived))
+        org.junit.Assert.assertTrue(ledger.isSelfConsistent(second))
+
+        val anchor = ledger.anchorAfter(archived)
+        val next = call.copy(id = "call-audit-2")
+        val third = ledger.append(emptyList(), next, ToolRisk.INTERACTION, ToolAuditOutcome.USER_DENIED, "event-1003", 3, anchor)
+        org.junit.Assert.assertEquals(3L, third.sequence)
+        org.junit.Assert.assertEquals(second.recordHash, third.previousRecordHash)
+        assertTrue(ledger.verify(listOf(third), anchor).integrityValid)
+        // The same segment is rejected against the wrong anchor: segments cannot be swapped.
+        assertFalse(ledger.verify(listOf(third)).integrityValid)
+    }
+
+    @Test
+    fun `pending approval is detected so rotation can be deferred`() {
+        val approved = ledger.append(emptyList(), call, ToolRisk.INTERACTION, ToolAuditOutcome.USER_APPROVED, "event-2001", 1)
+        assertTrue(ledger.hasPendingApproval(listOf(approved)))
+    }
+
+    @Test
+    fun `tampered archived tail fails self consistency`() {
+        val record = ledger.append(emptyList(), call, ToolRisk.INTERACTION, ToolAuditOutcome.USER_DENIED, "event-3001", 1)
+        assertFalse(ledger.isSelfConsistent(record.copy(timestampEpochMs = 99)))
+    }
 }
