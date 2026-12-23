@@ -1,6 +1,7 @@
 package dev.lai.runtime.agent
 
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -67,10 +68,15 @@ class ToolArgumentsTest {
         val a = args {
             put("label", "tea")
             put("count", 3)
+            put("nested", JsonObject(mapOf("x" to JsonPrimitive(1))))
         }
         assertEquals("tea", ToolArguments.optionalString(a, "label"))
+        // Number primitives expose their literal content, matching the original
+        // AgentRuntime extraction (contentOrNull); only missing keys and
+        // non-primitive values yield null.
+        assertEquals("3", ToolArguments.optionalString(a, "count"))
         assertNull(ToolArguments.optionalString(a, "absent"))
-        assertNull(ToolArguments.optionalString(a, "count"))
+        assertNull(ToolArguments.optionalString(a, "nested"))
     }
 
     @Test
