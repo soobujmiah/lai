@@ -22,8 +22,8 @@ prioritized backlog: `docs/audit/2026-12-23-full-engineering-audit.md`. Build-ve
   theme choice, per-app language, every visible string in resources, pure-Bangla gate
   (`scripts/check_localization.py`).
 
-Open P1s: foreground execution for long downloads (P1-8) and README/version accuracy (P1-9, partly
-addressed below). The 2026-10-04 CPU acceptance gate (coherent reply on the CPU-pinned build) is
+Long downloads now run as a `dataSync` foreground job with a progress notification (P1-8, device
+validation pending). README status was corrected (P1-9). The 2026-10-04 CPU acceptance gate (coherent reply on the CPU-pinned build) is
 still open and is the first owner device test to run with the new APK.
 
 ## 2026-10-13 supplementary native Android Hexagon research note

@@ -1,6 +1,13 @@
 package dev.lai.runtime.inference
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.ServiceInfo
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.work.ForegroundInfo
+import dev.lai.runtime.platform.download.R
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -25,7 +32,12 @@ import kotlinx.coroutines.flow.map
  *   composition root (WorkManager may start it in a fresh process with no UI).
  * - Interruptions are cheap by construction: [ModelRepository.download] already resumes `.part`
  *   files with HTTP Range requests, so a killed worker retries from the last flushed byte, not
- *   from zero. This is why no foreground service is used — a stopped worker loses nothing.
+ *   from zero, so a stopped worker loses nothing.
+ * - The worker also asks to run in the foreground (a `dataSync` foreground service with a
+ *   progress notification). Ordinary background work is stopped after about ten minutes and can be
+ *   deferred for a long time by app-standby quotas, which made multi-gigabyte downloads crawl.
+ *   When Android refuses foreground start (for example when started from the background on
+ *   Android 12+), the worker continues as ordinary resumable background work.
  * - Retry policy separates the two failure families: transient transport errors return
  *   `Result.retry()` (exponential backoff); policy/validation/integrity errors are final and
  *   return `Result.failure` with an LAI-authored reason — a corrupt or oversized artifact must
@@ -40,6 +52,8 @@ class ModelDownloadWorker(
         val spec = specFromData(inputData)
             ?: return Result.failure(workDataOf(KEY_ERROR to "Download request was malformed"))
         val repository = ModelRepository(applicationContext)
+        runCatching { setForeground(foregroundInfo(spec.displayName, null)) }
+        var lastPercent = -1
         val outcome = repository.download(spec) { progress ->
             setProgressAsync(
                 workDataOf(
@@ -47,6 +61,11 @@ class ModelDownloadWorker(
                     KEY_TOTAL_BYTES to (progress.totalBytes ?: -1L),
                 ),
             )
+            val percent = progress.fraction?.let { (it * 100).toInt() } ?: -1
+            if (percent != lastPercent) {
+                lastPercent = percent
+                runCatching { setForegroundAsync(foregroundInfo(spec.displayName, percent.takeIf { it >= 0 })) }
+            }
         }
         return outcome.fold(
             onSuccess = { Result.success() },
@@ -58,6 +77,38 @@ class ModelDownloadWorker(
                 }
             },
         )
+    }
+
+    override suspend fun getForegroundInfo(): ForegroundInfo =
+        foregroundInfo(inputData.getString(KEY_DISPLAY_NAME).orEmpty(), null)
+
+    private fun foregroundInfo(displayName: String, percent: Int?): ForegroundInfo {
+        val context = applicationContext
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    CHANNEL_ID,
+                    context.getString(R.string.download_channel_name),
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply { description = context.getString(R.string.download_channel_description) },
+            )
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(context.getString(R.string.download_notification_title, displayName))
+            .setContentText(context.getString(R.string.download_notification_text))
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setSilent(true)
+            .setProgress(100, percent ?: 0, percent == null)
+            .build()
+        val notificationId = NOTIFICATION_ID_BASE + (this.id.hashCode() and 0x0FFF)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(notificationId, notification)
+        }
     }
 
     /** Transport-level interruptions are retryable; policy and integrity failures are final. */
@@ -76,6 +127,8 @@ class ModelDownloadWorker(
         internal const val TAG = "lai-model-download"
         internal const val ID_TAG_PREFIX = "lai-model-id:"
         private const val MAX_TRANSPORT_RETRIES = 8
+        private const val CHANNEL_ID = "lai-model-downloads"
+        private const val NOTIFICATION_ID_BASE = 41_000
 
         internal fun dataFromSpec(spec: ModelSpec): Data = workDataOf(
             KEY_ID to spec.id,

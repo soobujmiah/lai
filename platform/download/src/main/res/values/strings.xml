@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="download_channel_name">Model downloads</string>
+  <string name="download_channel_description">Shows progress while an AI model downloads.</string>
+  <string name="download_notification_title">Downloading %1$s</string>
+  <string name="download_notification_text">The download continues even if you close LAI.</string>
+</resources>

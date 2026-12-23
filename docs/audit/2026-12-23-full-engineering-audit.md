@@ -76,7 +76,7 @@ Open PRs are all dependency bumps (#44, #46, #54, #55, #57) plus older draft PRs
 | Prompt injection approves its own action | Blocked: confirmation is app-side only, model-authored `confirmed` rejected | Unchanged (PASS) |
 | Replay of an approved call | Blocked by fingerprint ledger | Unchanged (PASS) |
 | Zero egress | `INTERNET` only in `platform:download`, inbound public artifacts only | Unchanged (PASS) |
-| Audit ledger exhaustion | After ~1.3k approved actions or 2 MB the ledger refuses every append → tools permanently disabled | Open (P1-7) |
+| Audit ledger exhaustion | After ~1.3k approved actions or 2 MB the ledger refuses every append → tools permanently disabled | Fixed: anchored segment rotation (P1-7) |
 
 ### F. UI/UX
 - Before: mixed Bangla/English text (≈200 hard-coded English strings in Kotlin, raw JSON shown as
@@ -134,14 +134,17 @@ SEVERE state shows one prompt + one note and the composer stays usable. Device c
 
 **P1-6 Unbounded setting values and identifier reads — FIXED (unit tests).**
 
-**P1-7 Tool audit ledger capacity (OPEN).** `ToolAuditRepository` caps the ledger at 4,000 records /
+**P1-7 Tool audit ledger capacity — FIXED (PASS: 3 new ledger tests, 2 new repository tests).** `ToolAuditRepository` caps the ledger at 4,000 records /
 2 MB and then refuses all appends, so approvals fail and proposals are disabled permanently.
 Solution: segmented ledger — archive the full segment read-only and start a new segment whose genesis
 is the archived tail hash (chain continuity), verify the newest segment fully and archived segments
 by tail hash. Acceptance: >4,000 events keep working; tampering in the active segment is still
 detected. Tests: JVM ledger tests for rotation and cross-segment continuity.
 
-**P1-8 Long downloads without foreground execution (OPEN).** Solution: `setForeground` with a
+**P1-8 Long downloads without foreground execution — IMPLEMENTED (build verification pending; device
+validation INCONCLUSIVE).** The worker now calls `setForeground` (falls back to ordinary background work
+if Android refuses), declares the `dataSync` service type, and the Models screen asks for notification
+permission on Android 13+ before a download (refusal only hides the notification). Original plan: `setForeground` with a
 `dataSync` foreground-service notification (manifest `FOREGROUND_SERVICE_DATA_SYNC`,
 `POST_NOTIFICATIONS` runtime request on Android 13+, localized notification). Acceptance: a 1+ GB
 download completes without restarts while the app is closed. Device validation required.
@@ -202,7 +205,7 @@ dark/light themes, TalkBack labels on navigation and icon buttons.
 | `bash scripts/validate_repo.sh` (boundaries, native contract, catalog, docs, localization, source) | PASS |
 | Native `native_inference.cpp` syntax check (`g++ -fsyntax-only` with JDK JNI headers) | PASS |
 | CI run 51341888257 (P0/P1 fixes): policy, Kotlin/C++/APK, unit tests, lint, debug APK | PASS |
-| CI for the UI redesign | see PR/branch checks |
+| CI run 51344375289 (UI redesign): policy, Kotlin/C++/APK, unit tests, lint, debug + release APK | PASS |
 | Any physical-device measurement (speed, memory, thermal, battery, offline) | INCONCLUSIVE — no device access |
 
 ## 6. Knowledge Return Review (for SKB — BLOCKED, not written)

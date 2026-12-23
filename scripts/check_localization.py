@@ -12,6 +12,8 @@ PAIRS = [
     (ROOT / "app/src/main/res/values/strings.xml", ROOT / "app/src/main/res/values-bn/strings.xml"),
     (ROOT / "platform/accessibility/src/main/res/values/strings.xml",
      ROOT / "platform/accessibility/src/main/res/values-bn/strings.xml"),
+    (ROOT / "platform/download/src/main/res/values/strings.xml",
+     ROOT / "platform/download/src/main/res/values-bn/strings.xml"),
 ]
 PLACEHOLDER = re.compile(r"%(\d+\$)?[sdf]")
 LATIN = re.compile(r"[A-Za-z]")

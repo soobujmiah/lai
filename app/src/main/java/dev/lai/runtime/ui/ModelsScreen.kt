@@ -1,5 +1,8 @@
 package dev.lai.runtime.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +41,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.lai.runtime.R
@@ -64,6 +69,18 @@ fun ModelsScreen(state: MainUiState, viewModel: MainViewModel) {
         pendingExportId = null
     }
     var deleteCandidate by remember { mutableStateOf<InstalledModel?>(null) }
+    // Android 13+ hides the download progress notification without this permission. Asking is
+    // optional: a refusal only hides the notification, the download itself still runs.
+    val context = LocalContext.current
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val askForNotifications = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val installedIds = state.installedModels.map { it.id }.toSet()
     val available = state.supportedModels.filterNot { it.id in installedIds }
 
@@ -168,14 +185,22 @@ fun ModelsScreen(state: MainUiState, viewModel: MainViewModel) {
                 recommended = model.id == state.recommendedModel.id,
                 busy = state.busy,
                 showDetails = state.developerMode,
-                onDownload = { viewModel.installSupportedModel(model.id) },
+                onDownload = {
+                    askForNotifications()
+                    viewModel.installSupportedModel(model.id)
+                },
                 onImport = { modelPicker.launch(arrayOf("*/*")) },
             )
         }
 
         if (state.developerMode) {
             item { SectionLabel(stringResource(R.string.manual_model_title)) }
-            item { ManualModelCard(state, viewModel) }
+            item {
+                ManualModelCard(state, viewModel) {
+                    askForNotifications()
+                    viewModel.downloadModel()
+                }
+            }
         }
     }
 
@@ -323,7 +348,7 @@ private fun CatalogModelCard(
 }
 
 @Composable
-private fun ManualModelCard(state: MainUiState, viewModel: MainViewModel) {
+private fun ManualModelCard(state: MainUiState, viewModel: MainViewModel, onDownload: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
@@ -353,7 +378,7 @@ private fun ManualModelCard(state: MainUiState, viewModel: MainViewModel) {
                 singleLine = true,
             )
             Button(
-                onClick = viewModel::downloadModel,
+                onClick = onDownload,
                 enabled = !state.busy && state.modelName.isNotBlank() && state.modelUrl.isNotBlank() &&
                     state.modelSha.matches(Regex("^[a-fA-F0-9]{64}$")),
             ) { Text(stringResource(R.string.download), fontWeight = FontWeight.SemiBold) }
