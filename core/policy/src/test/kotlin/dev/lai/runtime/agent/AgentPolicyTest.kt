@@ -29,4 +29,16 @@ class AgentPolicyTest {
             policy.review(tool, AuthorityContext(true, true), userConfirmed = true) is PolicyDecision.Allow,
         )
     }
+
+    @Test
+    fun `device tools need confirmation but not screen authority`() {
+        val torch = checkNotNull(BuiltInToolCatalog.definition("torch.set"))
+        val noScreen = AuthorityContext(accessibilityConnected = false, elevatedServiceReady = false)
+        assertTrue(policy.review(torch, noScreen, userConfirmed = false) is PolicyDecision.Deny)
+        assertTrue(policy.review(torch, noScreen, userConfirmed = true) is PolicyDecision.Allow)
+        val launch = checkNotNull(BuiltInToolCatalog.definition("app.launch"))
+        assertTrue(policy.review(launch, noScreen, userConfirmed = true) is PolicyDecision.Deny)
+        val status = checkNotNull(BuiltInToolCatalog.definition("device.status"))
+        assertTrue(policy.review(status, noScreen, userConfirmed = false) is PolicyDecision.Allow)
+    }
 }

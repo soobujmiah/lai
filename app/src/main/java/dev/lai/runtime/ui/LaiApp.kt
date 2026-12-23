@@ -86,7 +86,9 @@ fun LaiApp(viewModel: MainViewModel) {
         // must not also be part of contentWindowInsets, or it would be counted twice.
         modifier = Modifier.imePadding(),
         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
-        snackbarHost = { SnackbarHost(snackbar) },
+        // On Chat the snackbar is drawn inside the screen, just above the message box, so it never
+        // covers what the user is typing; other screens use the standard position.
+        snackbarHost = { if (state.mode != UiMode.CHAT) SnackbarHost(snackbar) },
         bottomBar = {
             if (!imeVisible) {
                 NavigationBar {
@@ -110,7 +112,7 @@ fun LaiApp(viewModel: MainViewModel) {
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (state.mode) {
-                UiMode.CHAT -> ChatScreen(state, viewModel)
+                UiMode.CHAT -> ChatScreen(state, viewModel, snackbar)
                 UiMode.MODELS -> ModelsScreen(state, viewModel)
                 UiMode.ASSIST -> AssistScreen(state, viewModel)
                 UiMode.SETTINGS -> SettingsScreen(state, viewModel)
@@ -218,6 +220,13 @@ fun toolTitle(name: String): String = stringResource(
         "system.global_action" -> R.string.tool_global_title
         "app.launch" -> R.string.tool_launch_title
         "shell.operation" -> R.string.tool_shell_title
+        "device.status" -> R.string.tool_status_title
+        "settings.open" -> R.string.tool_settings_title
+        "timer.set" -> R.string.tool_timer_title
+        "alarm.set" -> R.string.tool_alarm_title
+        "torch.set" -> R.string.tool_torch_title
+        "volume.set" -> R.string.tool_volume_title
+        "media.control" -> R.string.tool_media_title
         else -> R.string.tool_unknown_title
     },
 )
@@ -239,8 +248,70 @@ private fun toolSummary(proposal: PendingToolProposal): String {
         "system.global_action" -> stringResource(R.string.tool_global_summary, globalActionLabel(target))
         "app.launch" -> stringResource(R.string.tool_launch_summary, target ?: "")
         "shell.operation" -> stringResource(R.string.tool_shell_summary, shellOperationLabel(target))
+        "device.status" -> stringResource(R.string.tool_status_summary)
+        "settings.open" -> stringResource(R.string.tool_settings_summary, settingsPageLabel(target))
+        "timer.set" -> {
+            val total = target?.toIntOrNull() ?: 0
+            stringResource(R.string.tool_timer_summary, total / 60, total % 60)
+        }
+        "alarm.set" -> stringResource(R.string.tool_alarm_summary, alarmTimeLabel(target))
+        "torch.set" -> stringResource(if (target == "on") R.string.tool_torch_on_summary else R.string.tool_torch_off_summary)
+        "volume.set" -> {
+            val stream = target?.substringBefore(':')
+            val percent = target?.substringAfter(':')?.toIntOrNull() ?: 0
+            stringResource(R.string.tool_volume_summary, volumeStreamLabel(stream), percent)
+        }
+        "media.control" -> stringResource(
+            when (target) {
+                "play" -> R.string.tool_media_play
+                "pause" -> R.string.tool_media_pause
+                "next" -> R.string.tool_media_next
+                "previous" -> R.string.tool_media_previous
+                else -> R.string.tool_media_play_pause
+            },
+        )
         else -> proposal.summary
     }
+}
+
+@Composable
+private fun settingsPageLabel(page: String?): String = stringResource(
+    when (page) {
+        "wifi" -> R.string.settings_page_wifi
+        "bluetooth" -> R.string.settings_page_bluetooth
+        "display" -> R.string.settings_page_display
+        "sound" -> R.string.settings_page_sound
+        "battery" -> R.string.settings_page_battery
+        "location" -> R.string.settings_page_location
+        "apps" -> R.string.settings_page_apps
+        "notifications" -> R.string.settings_page_notifications
+        "accessibility" -> R.string.settings_page_accessibility
+        "date" -> R.string.settings_page_date
+        "language" -> R.string.settings_page_language
+        "storage" -> R.string.settings_page_storage
+        else -> R.string.settings_page_security
+    },
+)
+
+@Composable
+private fun volumeStreamLabel(stream: String?): String = stringResource(
+    when (stream) {
+        "ring" -> R.string.volume_ring
+        "alarm" -> R.string.volume_alarm
+        "notification" -> R.string.volume_notification
+        else -> R.string.volume_media
+    },
+)
+
+/** Formats the validated "HH:MM" review value in the phone's own clock style and digits. */
+private fun alarmTimeLabel(value: String?): String {
+    val hour = value?.substringBefore(':')?.toIntOrNull() ?: 0
+    val minute = value?.substringAfter(':')?.toIntOrNull() ?: 0
+    val calendar = java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.HOUR_OF_DAY, hour)
+        set(java.util.Calendar.MINUTE, minute)
+    }
+    return java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, java.util.Locale.getDefault()).format(calendar.time)
 }
 
 @Composable

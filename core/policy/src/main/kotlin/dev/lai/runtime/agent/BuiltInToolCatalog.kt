@@ -19,6 +19,9 @@ private fun JsonObject.stringValue(key: String): String = optionalString(key).or
 private fun JsonObject.booleanValue(key: String): Boolean? =
     (this[key] as? JsonPrimitive)?.booleanOrNull
 
+private fun JsonObject.intValue(key: String): Int =
+    (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull ?: 0
+
 sealed interface ToolCallParseResult {
     data object NotToolCall : ToolCallParseResult
     data class Accepted(
@@ -40,7 +43,28 @@ object BuiltInToolCatalog {
         ToolDefinition("app.launch", "Launch a named installed application", ToolRisk.INTERACTION, true),
         ToolDefinition("ocr.current_screen", "Capture and recognize current screen text locally", ToolRisk.READ_ONLY, false),
         ToolDefinition("shell.operation", "Run one structured allowlisted Shizuku operation", ToolRisk.ELEVATED, true),
+        ToolDefinition("device.status", "Read battery, charging, temperature state and free storage", ToolRisk.READ_ONLY, false),
+        ToolDefinition("settings.open", "Open one named Android settings page", ToolRisk.INTERACTION, true),
+        ToolDefinition("timer.set", "Start a countdown timer in the clock app", ToolRisk.INTERACTION, true),
+        ToolDefinition("alarm.set", "Create an alarm in the clock app", ToolRisk.INTERACTION, true),
+        ToolDefinition("torch.set", "Turn the flashlight on or off", ToolRisk.INTERACTION, true),
+        ToolDefinition("volume.set", "Set one sound volume to a percentage", ToolRisk.INTERACTION, true),
+        ToolDefinition("media.control", "Play, pause or skip the current media", ToolRisk.INTERACTION, true),
     )
+
+    /** Tools that act through the accessibility service and need it connected. */
+    val accessibilityTools: Set<String> = setOf(
+        "screen.snapshot", "screen.click", "screen.type", "screen.scroll",
+        "system.global_action", "app.launch", "ocr.current_screen",
+    )
+
+    /** Fixed settings pages `settings.open` may show; the app maps each to one platform intent. */
+    val settingsPages: Set<String> = setOf(
+        "wifi", "bluetooth", "display", "sound", "battery", "location", "apps",
+        "notifications", "accessibility", "date", "language", "storage", "security",
+    )
+    val volumeStreams: Set<String> = setOf("media", "ring", "alarm", "notification")
+    val mediaActions: Set<String> = setOf("play", "pause", "play_pause", "next", "previous")
 
     private val byName = definitions.associateBy { it.name }
 
@@ -66,6 +90,13 @@ object BuiltInToolCatalog {
         "app.launch" -> "Launch ${call.arguments.stringValue("package")}"
         "ocr.current_screen" -> "Capture the current screen and run local OCR"
         "shell.operation" -> "Run allowlisted operation ${call.arguments.stringValue("operation")} through Shizuku"
+        "device.status" -> "Read battery, temperature state and free storage"
+        "settings.open" -> "Open the ${call.arguments.stringValue("page")} settings page"
+        "timer.set" -> "Start a timer for ${call.arguments.intValue("seconds")} seconds"
+        "alarm.set" -> "Set an alarm for ${alarmTime(call.arguments)}"
+        "torch.set" -> if (call.arguments.booleanValue("on") == true) "Turn the flashlight on" else "Turn the flashlight off"
+        "volume.set" -> "Set ${call.arguments.stringValue("stream")} volume to ${call.arguments.intValue("percent")}%"
+        "media.control" -> "Send ${call.arguments.stringValue("action")} to the playing media"
         else -> "Run ${call.name}"
     }
 
@@ -80,8 +111,17 @@ object BuiltInToolCatalog {
         "system.global_action" -> call.arguments.stringValue("action")
         "app.launch" -> call.arguments.stringValue("package")
         "shell.operation" -> call.arguments.stringValue("operation")
+        "settings.open" -> call.arguments.stringValue("page")
+        "timer.set" -> call.arguments.intValue("seconds").toString()
+        "alarm.set" -> alarmTime(call.arguments)
+        "torch.set" -> if (call.arguments.booleanValue("on") == true) "on" else "off"
+        "volume.set" -> "${call.arguments.stringValue("stream")}:${call.arguments.intValue("percent")}"
+        "media.control" -> call.arguments.stringValue("action")
         else -> null
     }
+
+    private fun alarmTime(arguments: JsonObject): String =
+        "%02d:%02d".format(arguments.intValue("hour"), arguments.intValue("minute"))
 
     private fun selectorTarget(arguments: JsonObject): String? = when {
         arguments.optionalString("text") != null -> arguments.stringValue("text").toReviewText().ellipsize(60)
@@ -100,7 +140,10 @@ object BuiltInToolCatalog {
         screen.snapshot{}; screen.click{viewId|text|contentDescription|path};
         screen.type{selector:{viewId|text|contentDescription|path},text}; screen.scroll{selector?,forward?};
         system.global_action{action:back|home|recents|notifications}; app.launch{package};
-        ocr.current_screen{}; shell.operation{operation,arguments}
+        ocr.current_screen{}; shell.operation{operation,arguments}; device.status{};
+        settings.open{page:wifi|bluetooth|display|sound|battery|location|apps|notifications|accessibility|date|language|storage|security};
+        timer.set{seconds,label?}; alarm.set{hour,minute,label?}; torch.set{on};
+        volume.set{stream:media|ring|alarm|notification,percent}; media.control{action:play|pause|play_pause|next|previous}
     """.trimIndent().replace('\n', ' ')
 
 
@@ -224,6 +267,35 @@ class ToolCallParser {
                 require(PACKAGE_NAME.matches(arguments.requiredString("package", 200))) { "Invalid package name" }
             }
             "shell.operation" -> validateShell(arguments)
+            "device.status" -> arguments.requireShape(emptySet(), emptySet())
+            "settings.open" -> {
+                arguments.requireShape(setOf("page"), setOf("page"))
+                require(arguments.requiredString("page", 32) in BuiltInToolCatalog.settingsPages) { "Unsupported settings page" }
+            }
+            "timer.set" -> {
+                arguments.requireShape(setOf("seconds", "label"), setOf("seconds"))
+                requireInt(arguments.getValue("seconds"), "seconds", 1..MAX_TIMER_SECONDS)
+                arguments["label"]?.let { requireTextString(it, "label", MAX_LABEL_CHARS) }
+            }
+            "alarm.set" -> {
+                arguments.requireShape(setOf("hour", "minute", "label"), setOf("hour", "minute"))
+                requireInt(arguments.getValue("hour"), "hour", 0..23)
+                requireInt(arguments.getValue("minute"), "minute", 0..59)
+                arguments["label"]?.let { requireTextString(it, "label", MAX_LABEL_CHARS) }
+            }
+            "torch.set" -> {
+                arguments.requireShape(setOf("on"), setOf("on"))
+                requireBoolean(arguments.getValue("on"), "on")
+            }
+            "volume.set" -> {
+                arguments.requireShape(setOf("stream", "percent"), setOf("stream", "percent"))
+                require(arguments.requiredString("stream", 16) in BuiltInToolCatalog.volumeStreams) { "Unsupported volume stream" }
+                requireInt(arguments.getValue("percent"), "percent", 0..100)
+            }
+            "media.control" -> {
+                arguments.requireShape(setOf("action"), setOf("action"))
+                require(arguments.requiredString("action", 16) in BuiltInToolCatalog.mediaActions) { "Unsupported media action" }
+            }
             else -> error("Unknown tool: $name")
         }
     }
@@ -286,6 +358,8 @@ class ToolCallParser {
         private const val MAX_CHILD_INDEX = 999
         private const val MAX_SHELL_ARGUMENTS = 8
         private const val MAX_SHELL_VALUE_CHARS = 256
+        private const val MAX_TIMER_SECONDS = 86_400
+        private const val MAX_LABEL_CHARS = 60
         private val ID = Regex("^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
         private val PACKAGE_NAME = Regex("^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+$")
         private val SAFE_SELECTOR = Regex("^[A-Za-z0-9_.:/-]+$")
@@ -319,6 +393,14 @@ class ToolCallParser {
             val value = primitive.contentOrNull ?: error("$label must be a string")
             require((allowEmpty || value.isNotEmpty()) && value.length <= max) { "$label length is invalid" }
             require(value.none { it == '\u0000' }) { "$label contains a null character" }
+            return value
+        }
+
+        private fun requireInt(element: JsonElement, label: String, range: IntRange): Int {
+            val primitive = element as? JsonPrimitive ?: error("$label must be a whole number")
+            require(!primitive.isString) { "$label must be a whole number" }
+            val value = primitive.contentOrNull?.toIntOrNull() ?: error("$label must be a whole number")
+            require(value in range) { "$label is outside the allowed range" }
             return value
         }
 

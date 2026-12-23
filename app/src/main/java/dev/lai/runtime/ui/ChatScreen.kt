@@ -1,6 +1,35 @@
 package dev.lai.runtime.ui
 
+import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import dev.lai.runtime.ui.components.PulseDot
+import dev.lai.runtime.ui.components.ShimmerText
+import dev.lai.runtime.ui.components.TypingDots
+import dev.lai.runtime.ui.components.pressScale
+import dev.lai.runtime.ui.theme.BubbleStyle
+import dev.lai.runtime.ui.theme.LocalAppearance
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.animation.animateContentSize
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,7 +64,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -69,7 +97,7 @@ import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(state: MainUiState, viewModel: MainViewModel) {
+fun ChatScreen(state: MainUiState, viewModel: MainViewModel, snackbar: SnackbarHostState) {
     // The first message is a fixed greeting kept for history compatibility; the screen shows a
     // richer welcome instead, so only real conversation turns are rendered as bubbles.
     val visible = state.messages.drop(1)
@@ -80,13 +108,7 @@ fun ChatScreen(state: MainUiState, viewModel: MainViewModel) {
             title = {
                 Column {
                     Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold)
-                    Text(
-                        modelStatusLine(state),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    StatusLine(state, visible.lastOrNull())
                 }
             },
             actions = {
@@ -108,25 +130,38 @@ fun ChatScreen(state: MainUiState, viewModel: MainViewModel) {
             },
         )
         ModelReadinessBanner(state, viewModel)
+        // The list is laid out bottom-up (reverseLayout): the newest message is item 0 and stays
+        // anchored to the bottom while it grows, so streamed text scrolls smoothly without issuing a
+        // scroll command per token. Reading older messages is never interrupted by new tokens.
         val listState = rememberLazyListState()
-        LaunchedEffect(visible.size, visible.lastOrNull()?.text) {
-            if (visible.isNotEmpty()) listState.animateScrollToItem(visible.lastIndex)
+        val newestFirst = visible.asReversed()
+        LaunchedEffect(visible.size) {
+            if (visible.isNotEmpty() && listState.firstVisibleItemIndex <= 1) listState.animateScrollToItem(0)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
+            ChatBackground(state.appearance.chatBackground, state.appearance.chatBackgroundDim, viewModel)
             if (visible.isEmpty()) {
                 WelcomeState(onSuggestion = viewModel::setInput)
             } else {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
+                    reverseLayout = true,
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(visible, key = { it.id }) { message ->
-                        MessageBubble(message, thinking = generating && message === visible.last() && message.text.isEmpty())
+                    items(newestFirst, key = { it.id }) { message ->
+                        val live = generating && message === visible.last()
+                        MessageBubble(
+                            message,
+                            thinking = live && message.text.isEmpty(),
+                            writing = live && message.text.isNotEmpty(),
+                            modifier = Modifier.animateItem(),
+                        )
                     }
                 }
             }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
         Composer(state, viewModel, generating)
     }
@@ -223,7 +258,7 @@ private fun WelcomeState(onSuggestion: (String) -> Unit) {
 }
 
 @Composable
-private fun MessageBubble(message: ChatMessage, thinking: Boolean) {
+private fun MessageBubble(message: ChatMessage, thinking: Boolean, writing: Boolean, modifier: Modifier = Modifier) {
     val fromUser = message.fromUser
     // Notes written by LAI itself (tool results, "no model" hints) are not model replies; they are
     // shown as quiet centered notes so they are never mistaken for model output.
@@ -231,7 +266,7 @@ private fun MessageBubble(message: ChatMessage, thinking: Boolean) {
     if (systemNote) {
         Text(
             message.text,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -239,13 +274,13 @@ private fun MessageBubble(message: ChatMessage, thinking: Boolean) {
         return
     }
     Row(
-        Modifier.fillMaxWidth(),
+        modifier.fillMaxWidth(),
         horizontalArrangement = if (fromUser) Arrangement.End else Arrangement.Start,
     ) {
         Surface(
             modifier = Modifier.widthIn(max = 320.dp),
-            color = if (fromUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-            contentColor = if (fromUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+            color = if (fromUser) userBubbleColors().first else MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = if (fromUser) userBubbleColors().second else MaterialTheme.colorScheme.onSurface,
             shape = RoundedCornerShape(
                 topStart = 20.dp,
                 topEnd = 20.dp,
@@ -255,30 +290,123 @@ private fun MessageBubble(message: ChatMessage, thinking: Boolean) {
         ) {
             if (thinking) {
                 Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text(stringResource(R.string.thinking), style = MaterialTheme.typography.bodyMedium)
+                    TypingDots()
+                    ShimmerText(
+                        stringResource(R.string.thinking),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             } else {
-                SelectionContainer {
-                    Text(
-                        message.text,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
+                Column {
+                    SelectionContainer {
+                        Text(
+                            message.text,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 11.dp, bottom = if (writing) 4.dp else 11.dp),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                    AnimatedVisibility(visible = writing, enter = fadeIn(), exit = fadeOut() + shrinkVertically()) {
+                        TypingDots(dotSize = 5.dp, modifier = Modifier.padding(start = 16.dp, bottom = 11.dp, top = 2.dp))
+                    }
                 }
             }
         }
     }
 }
 
+/** Fill and text colours of the user's own bubbles, following the chosen bubble style. */
+@Composable
+internal fun userBubbleColors(): Pair<Color, Color> {
+    val colors = MaterialTheme.colorScheme
+    return when (LocalAppearance.current.bubbles) {
+        BubbleStyle.STRONG -> colors.primary to colors.onPrimary
+        BubbleStyle.SOFT -> colors.primaryContainer to colors.onPrimaryContainer
+        BubbleStyle.NEUTRAL -> colors.surfaceContainerHighest to colors.onSurface
+    }
+}
+
+private enum class LiveStatus { IDLE, LOADING, THINKING, WRITING, STOPPING }
+
+/**
+ * The line under the app name. Changes between states slide and fade; live states get a pulsing
+ * dot and a shimmering label so it is clear at a glance that LAI is working.
+ */
+@Composable
+private fun StatusLine(state: MainUiState, last: ChatMessage?) {
+    val status = when (state.operation) {
+        RuntimeOperation.LOADING -> LiveStatus.LOADING
+        RuntimeOperation.CANCELLING -> LiveStatus.STOPPING
+        RuntimeOperation.GENERATING -> if (last?.text.isNullOrEmpty()) LiveStatus.THINKING else LiveStatus.WRITING
+        else -> LiveStatus.IDLE
+    }
+    val idleText = modelStatusLine(state)
+    AnimatedContent(
+        targetState = status,
+        transitionSpec = {
+            (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 2 }) togetherWith
+                (fadeOut(tween(160)) + slideOutVertically(tween(160)) { -it / 2 })
+        },
+        label = "status-line",
+    ) { current ->
+        val style = MaterialTheme.typography.labelMedium
+        if (current == LiveStatus.IDLE) {
+            Text(
+                idleText,
+                style = style,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            val label = when (current) {
+                LiveStatus.LOADING -> R.string.model_status_loading
+                LiveStatus.THINKING -> R.string.status_thinking
+                LiveStatus.STOPPING -> R.string.status_stopping
+                else -> R.string.model_status_writing
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PulseDot(size = 7.dp)
+                ShimmerText(stringResource(label), style = style, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+    }
+}
+
+/** The user's own chat picture, dimmed so messages stay readable on any image. */
+@Composable
+private fun ChatBackground(name: String?, dim: Float, viewModel: MainViewModel) {
+    if (name == null) return
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, name) {
+        value = withContext(Dispatchers.IO) {
+            viewModel.chatBackgroundFile()?.let { file ->
+                runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
+            }
+        }
+    }
+    val image = bitmap ?: return
+    Box(Modifier.fillMaxSize()) {
+        Image(
+            bitmap = image,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = dim)))
+    }
+}
+
 @Composable
 private fun Composer(state: MainUiState, viewModel: MainViewModel, generating: Boolean) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -309,10 +437,12 @@ private fun Composer(state: MainUiState, viewModel: MainViewModel, generating: B
                 Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.stop))
             }
         } else {
+            val sendInteraction = remember { MutableInteractionSource() }
             FilledIconButton(
                 onClick = viewModel::sendMessage,
                 enabled = state.input.isNotBlank() && !state.busy && state.pendingToolProposal == null,
-                modifier = Modifier.size(52.dp),
+                modifier = Modifier.size(52.dp).pressScale(sendInteraction),
+                interactionSource = sendInteraction,
             ) {
                 Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.send))
             }
