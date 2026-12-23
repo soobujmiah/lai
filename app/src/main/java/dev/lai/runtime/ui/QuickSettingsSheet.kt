@@ -107,7 +107,7 @@ fun QuickSettingsSheet(
             SettingSlider(
                 label = stringResource(R.string.setting_creativity),
                 help = stringResource(R.string.setting_creativity_help),
-                valueLabel = decimal(temperature),
+                valueLabel = decimal(temperature, locale),
                 value = temperature,
                 range = TEMPERATURE_RANGE,
                 steps = TEMPERATURE_STEPS,
@@ -116,7 +116,7 @@ fun QuickSettingsSheet(
             SettingSlider(
                 label = stringResource(R.string.setting_focus),
                 help = stringResource(R.string.setting_focus_help),
-                valueLabel = decimal(topP),
+                valueLabel = decimal(topP, locale),
                 value = topP,
                 range = TOP_P_RANGE,
                 steps = TOP_P_STEPS,
@@ -198,7 +198,7 @@ private fun SettingSlider(
 
 private fun round2(value: Float): Float = Math.round(value * 100f) / 100f
 
-private fun decimal(value: Float): String = String.format(Locale.getDefault(), "%.2f", value)
+private fun decimal(value: Float, locale: Locale): String = String.format(locale, "%.2f", value)
 
 // Mirrors of the validated ranges in SettingsPolicy; the sheet cannot produce a rejected document.
 private val TEMPERATURE_RANGE = 0.0f..2.0f
