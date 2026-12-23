@@ -37,6 +37,7 @@ class ModelRepository private constructor(
 
     private val modelDir = File(context.noBackupFilesDir, "models").apply { mkdirs() }
     private val registryFile = File(modelDir, "registry.json")
+    private val registryBackupFile = File(modelDir, "registry.json.bak")
 
     suspend fun list(): List<InstalledModel> = withContext(Dispatchers.IO) { readRegistry() }
 
@@ -382,16 +383,29 @@ class ModelRepository private constructor(
         require(decision is NetworkDecision.Allow) { (decision as NetworkDecision.Deny).reason }
     }
 
-    private fun readRegistry(): List<InstalledModel> = runCatching {
-        if (!registryFile.exists()) emptyList()
-        else LaiJson.decodeFromString(ListSerializer(InstalledModel.serializer()), registryFile.readText())
-    }.getOrDefault(emptyList())
+    /**
+     * Reads the installed-model registry. A missing or unreadable primary file falls back to the
+     * last good backup, so a crash during a write or a corrupt file no longer hides every installed
+     * model (the model files themselves were never lost).
+     */
+    private fun readRegistry(): List<InstalledModel> =
+        decodeRegistry(registryFile) ?: decodeRegistry(registryBackupFile) ?: emptyList()
+
+    private fun decodeRegistry(file: File): List<InstalledModel>? = runCatching {
+        if (!file.isFile) null
+        else LaiJson.decodeFromString(ListSerializer(InstalledModel.serializer()), file.readText())
+    }.getOrNull()
 
     private fun writeRegistry(models: List<InstalledModel>) {
         val temporary = File(modelDir, "registry.json.tmp")
-        temporary.writeText(LaiJson.encodeToString(ListSerializer(InstalledModel.serializer()), models))
-        if (registryFile.exists()) check(registryFile.delete())
-        check(temporary.renameTo(registryFile))
+        FileOutputStream(temporary).use { output ->
+            output.write(LaiJson.encodeToString(ListSerializer(InstalledModel.serializer()), models).toByteArray())
+            output.fd.sync()
+        }
+        // Keep the previous good registry, then replace atomically: rename() over an existing file
+        // is atomic on Android, so there is no window in which no registry exists.
+        if (decodeRegistry(registryFile) != null) registryFile.copyTo(registryBackupFile, overwrite = true)
+        check(temporary.renameTo(registryFile)) { "Could not save the installed-model registry" }
     }
 
     private fun sha256(file: File): String = file.inputStream().buffered().use { input -> sha256(input) }

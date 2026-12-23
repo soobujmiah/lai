@@ -155,11 +155,13 @@ download completes without restarts while the app is closed. Device validation r
 ### P2
 - **P2-10** Split `MainViewModel` into chat, model, assist and diagnostics controllers behind the same
   `MainUiState` (no behaviour change; unit tests per controller).
-- **P2-11** `ModelRepository.readRegistry()` returns an empty list on a corrupt registry, hiding
-  installed models; keep a backup and rebuild from `*.gguf` + SHA on failure.
+- **P2-11 — FIXED (build verification pending).** `ModelRepository.readRegistry()` returned an empty
+  list on a corrupt registry and `writeRegistry()` deleted the file before renaming, hiding installed
+  models after a crash. Now: fsync'd temp file, atomic rename, last-good backup used on read failure.
 - **P2-12** No Android instrumentation/UI tests; add Compose UI tests for the four screens and the
   approval dialog (run in CI on an emulator when available).
-- **P2-13** Per-thread/per-session native error instead of global `g_last_error`.
+- **P2-13 — FIXED (`g++ -fsyntax-only`, CI pending).** `g_last_error` is now `thread_local`; Kotlin
+  reads it on the same thread immediately after the failing call.
 - **P2-14** Prefill batch size: benchmark 32/64/128 on the Snapdragon 8s Gen 4 (INCONCLUSIVE).
 - **P2-15** Run native generation on a dedicated single-thread dispatcher.
 - **P2-16** Emit a CycloneDX/SPDX SBOM in CI next to the existing dependency listing.

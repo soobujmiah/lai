@@ -23,7 +23,9 @@ std::mutex g_mutex;
 // Poll the Kotlin cancellation flag every N tokens instead of on every token: each poll is a JNI
 // upcall, and doing one per decode step measurably slows generation on mobile.
 constexpr int kCancelPollInterval = 8;
-std::string g_last_error;
+// Per-thread: Kotlin reads lastError() on the same thread right after the failing call, so a
+// concurrent call on another thread (token count vs. generation) can no longer overwrite it.
+thread_local std::string g_last_error;
 long long g_next_handle = 1;
 std::unordered_map<long long, std::shared_ptr<lai::BackendSession>> g_sessions;
 
