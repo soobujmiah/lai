@@ -10,7 +10,7 @@ The repository is source-only. `gradle-wrapper.jar`, Android SDK/NDK, CMake, QAI
 
 - pushes and pull requests to `main`;
 - manual `workflow_dispatch` for debug/release/both;
-- tags matching `v*`, which build and upload an APK artifact only; they do not create or update a GitHub Release.
+- tags matching `v*`, which build the signed release APK and then publish a GitHub Release for the tag with the APK attached (`publish-release` job). This deliberately reverses PR #49's artifact-only flow for intentional version tags: a distribution release must carry a permanent asset, not a 30-day CI artifact. Push/PR/dispatch runs never publish.
 
 The build performs:
 
@@ -21,7 +21,7 @@ The build performs:
 5. pure-JVM coverage tests, private-audit Android unit tests, app unit tests, and Android lint;
 6. Kotlin/Compose resources and arm64 C++/llama.cpp JNI compilation;
 7. **both** APK variants in a single run — `debug` and `release` (release uses the production keystore on tags, else the debug key) — plus the release R8 `mapping.txt` artifact;
-8. version-tag APK artifact upload (no GitHub Release is created).
+8. on `v*` tags only: GitHub Release creation with the release APK (and R8 mapping when present) attached.
 
 A separate `catalog_publish.yml` validates `catalog/models-v1.json`, signs its exact bytes with the encrypted `MODEL_CATALOG_SIGNING_KEY`, verifies the committed public key matches, and publishes stable `catalog-v1` assets.
 
@@ -36,7 +36,7 @@ git tag -a v0.1.0 -m "LAI 0.1.0"
 git push origin v0.1.0
 ```
 
-The workflow builds and uploads an APK artifact; it does not publish a GitHub Release. The workflow uses `GITHUB_RUN_NUMBER` as monotonically increasing `versionCode` and the tag without `v` as `versionName`. Publish a GitHub Release manually only when you intend to distribute a version.
+The workflow builds the signed release APK. The separate `publish-release` job (only on `v*` tags, `contents: write` scoped to that job) then creates/updates the GitHub Release for the tag and uploads the APK as a release asset with generated notes (install, signing, known limitations, provenance). The workflow uses `GITHUB_RUN_NUMBER` as monotonically increasing `versionCode` and the tag without `v` as `versionName`. Only tag deliberate versions you intend to distribute.
 
 ## Production signing
 

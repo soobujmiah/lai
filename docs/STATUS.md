@@ -1,3 +1,8 @@
+> **2026-12-23 v1.0.0:** consolidated release — every PR/branch audited and resolved, stale
+> branches deleted, docs aligned. See `docs/audit/2026-12-23-v1-release-consolidation-audit.md`.
+> The v0.9.x versions below were CI release builds; no v0.9.x Git tag/GitHub Release exists.
+> `v1.0.0` is the first tagged app release (CPU-only; device validation pending).
+
 # Implementation status
 
 > **2026-12-23:** security hardening (privileged argv re-validation, setting ranges), download
@@ -13,7 +18,7 @@ Last reviewed: 2026-08-19
 
 Current `main` head: **`35d90ea`** · CI **#173 green** (signed release APK + R8 mapping; debug skipped by the signed-only rule) · **187 unit tests** · 16 modules · catalog revision 4.
 
-Since the 2026-08-18 repair session: workspace auto-import of `storage/LAI/models/*.gguf` (nullable-hash compile fix), full Vulkan toolchain (`SPIRV-Headers` CMake config, `glslc`, `vulkan.hpp`, `spirv.hpp`), a real Vulkan adapter with full layer offload, Adreno driver workarounds (`GGML_VK_DISABLE_COOPMAT/_2`, `GGML_VK_DISABLE_MMVQ`), in-app capture of the failing shader name, auto CPU fallback, centralized `LaiLog` diagnostics (debug `DEBUG` / release `INFO`, redactor, crash handler, log + JSON export), and a **deterministic test keystore** so every non-tag release installs over the previous build. Latest production release: [`v0.9.7`](https://github.com/soobujmiah/lai/releases/tag/v0.9.7).
+Since the 2026-08-18 repair session: workspace auto-import of `storage/LAI/models/*.gguf` (nullable-hash compile fix), full Vulkan toolchain (`SPIRV-Headers` CMake config, `glslc`, `vulkan.hpp`, `spirv.hpp`), a real Vulkan adapter with full layer offload, Adreno driver workarounds (`GGML_VK_DISABLE_COOPMAT/_2`, `GGML_VK_DISABLE_MMVQ`), in-app capture of the failing shader name, auto CPU fallback, centralized `LaiLog` diagnostics (debug `DEBUG` / release `INFO`, redactor, crash handler, log + JSON export), and a **deterministic test keystore** so every non-tag release installs over the previous build. Latest production release at that time: `v0.9.7` (CI build; no Git tag/release — superseded by `v1.0.0`, 2026-12-23).
 
 Legend: **Ready** = implemented and intended to work; **Build verified** = compiles and packages remotely but awaits the named physical-device gate; **Scaffold** = compiling contract with honest unavailable behavior; **Planned** = not implemented.
 

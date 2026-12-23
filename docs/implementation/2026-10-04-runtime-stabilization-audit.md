@@ -64,6 +64,8 @@ does not itself explain their bad release-411 replies.
 The fix commit `e2fe6c7` passed Android CI (push run `37137362566`); a
 CPU-only signed release build also passed (dispatch run `37156520247`, artifact
 `lai-release-413`). Neither result is a device inference test.
+The later chat-template guard passed PR #39's Android build and checks in run
+`37157910915`; it is not in the release-413 device-test artifact.
 
 ## GPU reference and LAI boundary
 
@@ -111,6 +113,11 @@ v68/v69/v73/v75/v79/v81 HTP skel/stub assets. Earlier real-device logs show
 QNN DSP device/context creation and a 20-step 512×512 NPU image generation in
 5.7 seconds. This proves a QNN-based route for that image workload, not GGUF
 LLM compatibility. Its app-private QNN binaries must not be copied into LAI.
+An owner-operated 2026-10-04 recheck on installed Local Dream 2.8.1 again
+confirmed v73 HTP loading, three QNN contexts and 28 successful graph executions.
+The owner deliberately stopped after UNET step 13, so that session did not
+verify complete image output or the claimed 1–2 s time. See
+`docs/device-results/2026-10-04-local-dream-qnn-reference-recheck.md`.
 
 LAI already implements a different direct GGUF route through `ggml-hexagon`:
 `hexagon_backend.cpp` selects `HTP0`, sets full layer offload for the reviewed

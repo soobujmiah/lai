@@ -9,14 +9,19 @@ LAI is a source-only Android foundation for private, Bangla-first on-device AI a
 
 In plain terms: LAI is a **local AI app for Android** — an offline, privacy-first local LLM runtime (llama.cpp, GGUF) with a Bangla-first interface and consent-gated Android automation. Inference runs on the device CPU today; GPU/NPU acceleration is **not claimed** until physically qualified. Built and maintained by [Sobuj Miah](https://soobujmiah.github.io/) ([@soobujmiah](https://github.com/soobujmiah)).
 
-> **Current status (2026-12-23):** CPU inference is the only supported backend. Release builds
-> 0.1.409–0.1.411 (October 2026) produced incoherent replies on the Redmi Turbo 4 Pro; the CPU
-> device-pinning fix is build verified but **not yet device validated**, so the historical results
-> below are not a statement about the current build. See [`PROJECT_STATE.md`](PROJECT_STATE.md) and the
-> [2026-12-23 audit](docs/audit/2026-12-23-full-engineering-audit.md). Version names come from the CI
-> `-Plai.versionName`/`-Plai.versionCode` properties.
+> **Current status (2026-12-23):** `v1.0.0` is the first consolidated, Git-tagged release:
+> every open PR and branch was audited, merged or salvaged, stale branches were deleted, and
+> documentation was aligned — see the
+> [v1.0.0 consolidation audit](docs/audit/2026-12-23-v1-release-consolidation-audit.md).
+> CPU inference is the only supported backend (Vulkan crashes and OpenCL registration hangs on
+> the Adreno 825 test device; neither is claimed). CPU-pinned builds are build verified but
+> reply correctness is **not yet device validated** since the October 2026 incoherent-reply
+> report (releases 0.1.409–0.1.411), so the historical results below are not a statement about
+> the current build. See [`PROJECT_STATE.md`](PROJECT_STATE.md) and the
+> [2026-12-23 engineering audit](docs/audit/2026-12-23-full-engineering-audit.md). Version names
+> come from the CI `-Plai.versionName`/`-Plai.versionCode` properties (tag name on `v*` tags).
 >
-> **Historical status:** `v0.9.7` was reported as the latest production-signed release (v0.9.0–v0.9.7, RSA-4096 V1–V4 signing). Snapdragon 8s Gen 4 has physically passed reviewed Qwen installation, CPU scheduling, memory preflight, multi-turn local inference, coherent Bangla output, ~20 tok/s decode, KV-prefix reuse (~0.6 s steady-state TTFT), and retained-model offline restore after uninstall. A closed-loop thermal governor, persistent chat history, background downloads and model management are build-verified (0.9.5–0.9.7). On 2026-08-18 `main` was repaired and CI-verified green (run #154): workspace auto-import of `storage/LAI/models/*.gguf` no longer crashes on unhashable files, and the GGML_VULKAN toolchain (SPIRV-Headers, glslc, Vulkan C++/SPIR-V headers) now builds — Vulkan still requires physical Adreno 825 qualification before any acceleration is claimed. See [status](docs/STATUS.md).
+> **Historical status (pre-v1.0.0, CI builds — no v0.9.x Git tag or GitHub Release exists in this repository):** `v0.9.7` was reported as the latest production-signed release (v0.9.0–v0.9.7, RSA-4096 V1–V4 signing). Snapdragon 8s Gen 4 has physically passed reviewed Qwen installation, CPU scheduling, memory preflight, multi-turn local inference, coherent Bangla output, ~20 tok/s decode, KV-prefix reuse (~0.6 s steady-state TTFT), and retained-model offline restore after uninstall. A closed-loop thermal governor, persistent chat history, background downloads and model management are build-verified (0.9.5–0.9.7). On 2026-08-18 `main` was repaired and CI-verified green (run #154): workspace auto-import of `storage/LAI/models/*.gguf` no longer crashes on unhashable files, and the GGML_VULKAN toolchain (SPIRV-Headers, glslc, Vulkan C++/SPIR-V headers) now builds — Vulkan still requires physical Adreno 825 qualification before any acceleration is claimed. See [status](docs/STATUS.md).
 
 ![LAI system architecture](docs/assets/lai-system-architecture.svg)
 
@@ -48,7 +53,7 @@ LAI has one application ID and upgrade path. Internet is used only when the user
 | Shizuku | Binder state, permission, UID, structured operation policy, timeout/output limits | No raw shell command API |
 | Models | Signed artifact/backend/ABI metadata, explicit HTTPS download, mandatory SHA-256, resume, GGUF validation, app-private registry and Keep copy | No model is bundled; only reviewed artifact hosts are accepted |
 | Native runtime | Device-validated arm64 llama.cpp CPU runtime with cancellable multi-turn streaming and metrics | Vulkan and a separately isolated QNN runtime remain Phase 2/3; no acceleration is claimed yet |
-| Bangla OCR | Screenshot path, plugin interface, versioned structured JSON | Recognition model/runtime is a clearly reported placeholder |
+| Bangla OCR | Offline Tesseract (ben+eng) adapter with SHA-256-pinned models staged in CI, versioned structured JSON | Real-image recognition quality on device not yet recorded |
 | Delivery | GitHub-only SDK/NDK/CMake/Gradle setup, tests, lint, APK artifacts, tag releases | Release signing requires repository secrets |
 
 ### Detailed component graph
@@ -114,7 +119,7 @@ lai/
 └── MODEL_LICENSES.md        # reviewed/local model license register
 ```
 
-Current device-test APK: [LAI v0.9.7](https://github.com/soobujmiah/lai/releases/download/v0.9.7/app-release.apk) (production-signed; a newer debug build is produced by every green `main` CI run).
+Current release: [LAI v1.0.0](https://github.com/soobujmiah/lai/releases/tag/v1.0.0) — see its release notes for the exact signing type of the attached APK. A signed release APK artifact is also produced by every green `main` CI run.
 
 ## Remote build: fastest path
 
@@ -135,7 +140,7 @@ No Android SDK, NDK, CMake, Gradle distribution, QNN SDK, or model is installed 
 
 ## Release build and signing
 
-Tagging a semantic version such as `v0.2.0` builds an APK artifact in GitHub Actions; it does not create a GitHub Release. Without signing secrets the workflow uses the Android debug key so the artifact is installable for testing but **not production signed**.
+Tagging a semantic version such as `v1.0.0` builds the signed release APK in GitHub Actions and publishes a GitHub Release for that tag with the APK attached (the `publish-release` job, `v*` tags only). Without signing secrets the workflow uses a deterministic test keystore so the artifact is installable and installs over previous builds, but it is **not production signed** — the signing path for a given build is recorded in its workflow run log.
 
 Configure these GitHub Actions secrets for production signing:
 

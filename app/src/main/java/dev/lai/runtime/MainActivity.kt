@@ -1,5 +1,6 @@
 package dev.lai.runtime
 
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -12,12 +13,17 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import dev.lai.runtime.core.LaiLog
+import dev.lai.runtime.ui.AppLanguageController
 import dev.lai.runtime.ui.LaiApp
 import dev.lai.runtime.ui.MainViewModel
 import dev.lai.runtime.ui.theme.LaiTheme
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguageController.wrap(newBase))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -26,7 +32,7 @@ class MainActivity : ComponentActivity() {
         requestHighestRefreshRate()
         setContent {
             val state by viewModel.state.collectAsState()
-            LaiTheme(themeMode = state.themeMode) {
+            LaiTheme(themeMode = state.themeMode, appearance = state.appearance) {
                 LaiApp(viewModel = viewModel)
             }
         }

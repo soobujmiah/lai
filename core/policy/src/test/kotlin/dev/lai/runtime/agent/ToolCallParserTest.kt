@@ -110,7 +110,7 @@ class ToolCallParserTest {
 
     @Test
     fun `catalog and runtime expose the same unique tool names`() {
-        assertEquals(8, BuiltInToolCatalog.definitions.size)
+        assertEquals(15, BuiltInToolCatalog.definitions.size)
         assertEquals(
             BuiltInToolCatalog.definitions.size,
             BuiltInToolCatalog.definitions.map { it.name }.distinct().size,
@@ -136,5 +136,50 @@ class ToolCallParserTest {
             """{"id":"call-3","name":"screen.snapshot","arguments":{}}""",
         ) as ToolCallParseResult.Accepted
         org.junit.Assert.assertNull(BuiltInToolCatalog.reviewTarget(snapshot.call))
+    }
+
+    @Test
+    fun `device tools accept only typed bounded arguments`() {
+        val accepted = listOf(
+            """{"id":"d1","name":"device.status","arguments":{}}""",
+            """{"id":"d2","name":"settings.open","arguments":{"page":"wifi"}}""",
+            """{"id":"d3","name":"timer.set","arguments":{"seconds":300,"label":"চা"}}""",
+            """{"id":"d4","name":"alarm.set","arguments":{"hour":6,"minute":30}}""",
+            """{"id":"d5","name":"torch.set","arguments":{"on":true}}""",
+            """{"id":"d6","name":"volume.set","arguments":{"stream":"media","percent":40}}""",
+            """{"id":"d7","name":"media.control","arguments":{"action":"next"}}""",
+        )
+        accepted.forEach { source ->
+            assertTrue(source, parser.parse(source) is ToolCallParseResult.Accepted)
+        }
+        val rejected = listOf(
+            """{"id":"r1","name":"device.status","arguments":{"x":1}}""",
+            """{"id":"r2","name":"settings.open","arguments":{"page":"android.settings.DEVELOPMENT"}}""",
+            """{"id":"r3","name":"timer.set","arguments":{"seconds":0}}""",
+            """{"id":"r4","name":"timer.set","arguments":{"seconds":"300"}}""",
+            """{"id":"r5","name":"timer.set","arguments":{"seconds":86401}}""",
+            """{"id":"r6","name":"alarm.set","arguments":{"hour":24,"minute":0}}""",
+            """{"id":"r7","name":"alarm.set","arguments":{"hour":7}}""",
+            """{"id":"r8","name":"torch.set","arguments":{"on":"yes"}}""",
+            """{"id":"r9","name":"volume.set","arguments":{"stream":"system","percent":50}}""",
+            """{"id":"r10","name":"volume.set","arguments":{"stream":"media","percent":101}}""",
+            """{"id":"r11","name":"media.control","arguments":{"action":"stop_all"}}""",
+            """{"id":"r12","name":"timer.set","arguments":{"seconds":1.5}}""",
+        )
+        rejected.forEach { source ->
+            assertTrue(source, parser.parse(source) is ToolCallParseResult.Rejected)
+        }
+    }
+
+    @Test
+    fun `device tools show the exact value under review`() {
+        val alarm = parser.parse("""{"id":"d4","name":"alarm.set","arguments":{"hour":6,"minute":5}}""") as ToolCallParseResult.Accepted
+        assertEquals("06:05", BuiltInToolCatalog.reviewTarget(alarm.call))
+        assertTrue(alarm.definition.requiresConfirmation)
+        val volume = parser.parse("""{"id":"d6","name":"volume.set","arguments":{"stream":"ring","percent":0}}""") as ToolCallParseResult.Accepted
+        assertEquals("ring:0", BuiltInToolCatalog.reviewTarget(volume.call))
+        val status = parser.parse("""{"id":"d1","name":"device.status","arguments":{}}""") as ToolCallParseResult.Accepted
+        assertFalse(status.definition.requiresConfirmation)
+        assertEquals(ToolRisk.READ_ONLY, status.definition.risk)
     }
 }

@@ -1,2 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Normal (install-time) permission required by the clock app's set-alarm and set-timer
+       intents. The intents open the user's clock app with the values filled in; LAI never writes
+       alarms silently. -->
+  <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+</manifest>

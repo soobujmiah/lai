@@ -133,7 +133,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -345,7 +345,7 @@ jobs:
       # stable fallback for months for the same reason.
       - name: Install pinned CMake 3.31.6 for ggml-hexagon HTP (requires >=3.22.2)
         id: pinned_cmake
-        uses: lukka/get-cmake@f86dd60acae0d132056913e248bdabf0e0580b7a # v4.4.5
+        uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
         with:
           cmakeVersion: '3.31.6'
 
@@ -373,18 +373,31 @@ jobs:
           echo "::endgroup::"
 
       - name: Unit tests and lint
-        run: >-
-          gradle --no-daemon --stacktrace coverageCheck :runtime:ocr:testDebugUnitTest :platform:audit:testDebugUnitTest :platform:download:testDebugUnitTest :platform:workspace:testDebugUnitTest :platform:history:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug
-          -Plai.enableLlamaCpp=ON
-          -Plai.enableOpencl=${{ inputs.enable_opencl && 'ON' || 'OFF' }}
-          -Plai.llamaCppDir="$LAI_LLAMA_CPP_DIR"
-          -Plai.vulkanHeadersDir="$LAI_VULKAN_HEADERS_DIR"
-          -Plai.spirvHeadersDir="$LAI_SPIRV_HEADERS_DIR"
-          -Plai.openclIncludeDir="$LAI_OPENCL_INCLUDE_DIR"
-          -Plai.openclLibrary="$LAI_OPENCL_LIBRARY"
-          -Plai.hexagonSdkRoot="$LAI_HEXAGON_SDK_ROOT"
-          -Plai.hexagonToolsRoot="$LAI_HEXAGON_TOOLS_ROOT"
-          -Plai.validatedAccelerators="${{ inputs.validated_accelerators }}"
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle --no-daemon --stacktrace coverageCheck :runtime:ocr:testDebugUnitTest :platform:audit:testDebugUnitTest :platform:download:testDebugUnitTest :platform:workspace:testDebugUnitTest :platform:history:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug \
+          -Plai.enableLlamaCpp=ON \
+          -Plai.enableOpencl=${{ inputs.enable_opencl && 'ON' || 'OFF' }} \
+          -Plai.llamaCppDir="$LAI_LLAMA_CPP_DIR" \
+          -Plai.vulkanHeadersDir="$LAI_VULKAN_HEADERS_DIR" \
+          -Plai.spirvHeadersDir="$LAI_SPIRV_HEADERS_DIR" \
+          -Plai.openclIncludeDir="$LAI_OPENCL_INCLUDE_DIR" \
+          -Plai.openclLibrary="$LAI_OPENCL_LIBRARY" \
+          -Plai.hexagonSdkRoot="$LAI_HEXAGON_SDK_ROOT" \
+          -Plai.hexagonToolsRoot="$LAI_HEXAGON_TOOLS_ROOT" \
+          -Plai.validatedAccelerators="${{ inputs.validated_accelerators }}" 2>&1 | tee "$RUNNER_TEMP/gradle-test-lint.log"
+
+      - name: Surface unit-test/lint failure details
+        if: failure()
+        shell: bash
+        run: |
+          LOG="$RUNNER_TEMP/gradle-test-lint.log"
+          if [[ -f "$LOG" ]]; then
+            echo "## Gradle failure details" >> "$GITHUB_STEP_SUMMARY"
+            tail -n 80 "$LOG" >> "$GITHUB_STEP_SUMMARY" || true
+            grep -E "^e: |error:|FAILED|FAILURE|What went wrong|Could not|requires|compileSdk|Unsupported|Caused by" "$LOG" | head -n 40 | while IFS= read -r line; do echo "::error::${line}"; done || true
+          fi
 
       - name: Build debug APK and native arm64 library
         # Debug is NOT built by default (working rule: signed-only). Built for pull-request
@@ -546,3 +559,83 @@ jobs:
           path: app/build/reports/lint-results-debug.html
           if-no-files-found: ignore
           retention-days: 7
+
+  publish-release:
+    name: Publish GitHub Release (v* tags only)
+    needs: build
+    # Deliberate reversal of PR #49 (artifact-only tags) for intentional version
+    # tags: the owner-requested v1.0.0 distribution must carry the APK as a
+    # permanent release asset, not a 30-day CI artifact. Push/dispatch/PR runs
+    # never reach this job. contents:write is scoped to this job only; the
+    # build job above keeps the workflow-default read permission.
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download release APK artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: lai-release-${{ github.run_number }}
+          path: release-assets
+
+      - name: Download release R8 mapping (best effort)
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: lai-release-mapping-${{ github.run_number }}
+          path: release-assets/mapping
+
+      - name: Create GitHub Release with APK asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find release-assets -name '*.apk' -print -quit)"
+          test -n "$APK"
+          ASSET="lai-${GITHUB_REF_NAME}-arm64-v8a-release.apk"
+          cp "$APK" "$ASSET"
+          ASSETS=("$ASSET")
+          if [[ -f release-assets/mapping/mapping.txt ]]; then
+            cp release-assets/mapping/mapping.txt "lai-${GITHUB_REF_NAME}-mapping.txt"
+            ASSETS+=("lai-${GITHUB_REF_NAME}-mapping.txt")
+          fi
+          cat > release-notes.md <<NOTES
+          # LAI ${GITHUB_REF_NAME}
+
+          First consolidated, Git-tagged release. Full audit and per-PR disposition:
+          \`docs/audit/2026-12-23-v1-release-consolidation-audit.md\` (in the repository at this tag).
+
+          ## Install
+          Download \`$ASSET\` below and install on an arm64 Android phone
+          (\`adb install -r $ASSET\`). No model is bundled: download or import a
+          GGUF model in-app (Models tab), or place one via the workspace folder.
+
+          ## Signing
+          Tag builds use the production keystore when the \`ANDROID_KEYSTORE_*\`
+          secrets are configured, otherwise a deterministic CI test keystore so
+          builds install over each other. The exact signing path and certificate
+          for this build are recorded in the workflow run log:
+          ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          (\`BuildConfig.PRODUCTION_SIGNED\` mirrors it in-app under About).
+
+          ## Known limitations (read before use)
+          - CPU (\`llama-cpu\`) is the only supported backend. Vulkan crashes on the
+            Adreno 825 driver and OpenCL registration hangs on the test device;
+            neither is claimed or enabled by default.
+          - Reply correctness of the current CPU-pinned build has **not** been
+            device-validated since the October 2026 incoherent-reply report.
+            This is a build-verified release, not a device-validated stability claim.
+          - Bangla OCR (offline Tesseract) has no recorded real-image device result yet.
+
+          ## Build provenance
+          - Tag: ${GITHUB_REF_NAME}
+          - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          - SBOM/dependency listing and unstripped native library are CI artifacts of that run.
+          NOTES
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --title "LAI $GITHUB_REF_NAME" --notes-file release-notes.md
+          gh release upload "$GITHUB_REF_NAME" "${ASSETS[@]}" --clobber
+          gh release edit "$GITHUB_REF_NAME" --notes-file release-notes.md

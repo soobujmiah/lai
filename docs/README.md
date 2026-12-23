@@ -91,6 +91,7 @@ This section is the entry map for a future engineering agent. Existing topical d
 *   **UI/UX** — [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md), [`UI_ARCHITECTURE.md`](UI_ARCHITECTURE.md)
 *   **Hybrid / providers** — [`architecture/HYBRID_AND_PROVIDER_ARCHITECTURE.md`](architecture/HYBRID_AND_PROVIDER_ARCHITECTURE.md), [`AI_PROVIDERS.md`](AI_PROVIDERS.md), [`CLOUD.md`](CLOUD.md)
 *   **Commercial module boundaries** — [`architecture/COMMERCIAL_MODULE_BOUNDARIES.md`](architecture/COMMERCIAL_MODULE_BOUNDARIES.md)
+*   **GGEN integration (consolidated v1.0.0)** — [`architecture/GGEN_INTEGRATION_BOUNDARY.md`](architecture/GGEN_INTEGRATION_BOUNDARY.md) (canonical), [`architecture/GGEN_CAPABILITY_CONTRACT.md`](architecture/GGEN_CAPABILITY_CONTRACT.md), [`architecture/GGEN_INTEGRATION_CONTRACT.md`](architecture/GGEN_INTEGRATION_CONTRACT.md) + [`architecture/GGEN_PROVIDER_CONFORMANCE.md`](architecture/GGEN_PROVIDER_CONFORMANCE.md) (proposed, from PR #21), [`architecture/GGEN_TOOL_CAPABILITY_MAP.md`](architecture/GGEN_TOOL_CAPABILITY_MAP.md) (from PR #23), [`product/capability-tool-benchmark.md`](product/capability-tool-benchmark.md) (from PR #22), [`architecture/CROSS_REPO_TOOL_OWNERSHIP.md`](architecture/CROSS_REPO_TOOL_OWNERSHIP.md), [`architecture/TOOL_INVENTORY_METHOD.md`](architecture/TOOL_INVENTORY_METHOD.md)
 *   **Entitlement architecture** — [`architecture/ENTITLEMENT_ARCHITECTURE.md`](architecture/ENTITLEMENT_ARCHITECTURE.md)
 *   **Plugins** — [`architecture/plugin-architecture.md`](architecture/plugin-architecture.md)
 

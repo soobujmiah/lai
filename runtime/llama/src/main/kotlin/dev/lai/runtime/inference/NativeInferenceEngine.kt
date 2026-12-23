@@ -20,9 +20,31 @@ interface NativeTokenCallback {
     fun isCancelled(): Boolean
 }
 
+/**
+ * The native runtime is compiled for ARMv8.2 with dot-product and FP16 instructions (see
+ * runtime/llama/src/main/cpp/CMakeLists.txt). On an older CPU those instructions would crash the
+ * app with SIGILL in the middle of a reply, so the library is not loaded there at all.
+ */
+internal object CpuFeatures {
+    val missing: List<String> by lazy {
+        val features = runCatching {
+            java.io.File("/proc/cpuinfo").readLines()
+                .filter { it.startsWith("Features") }
+                .flatMap { it.substringAfter(':').trim().split(Regex("\\s+")) }
+                .toSet()
+        }.getOrDefault(emptySet())
+        // An unreadable /proc/cpuinfo must not block devices that are fine; only refuse on evidence.
+        if (features.isEmpty()) emptyList() else buildList {
+            if ("asimddp" !in features) add("asimddp")
+            if ("fphp" !in features && "asimdhp" !in features) add("asimdhp")
+        }
+    }
+}
+
 internal class NativeBindings private constructor() {
     companion object {
-        val loaded: Boolean = runCatching { System.loadLibrary("lai_runtime") }.isSuccess
+        val loaded: Boolean = CpuFeatures.missing.isEmpty() &&
+            runCatching { System.loadLibrary("lai_runtime") }.isSuccess
 
         @JvmStatic external fun runtimeInfo(): String
         @JvmStatic external fun createSession(modelPath: String, backend: String, contextSize: Int): Long
@@ -116,7 +138,16 @@ class NativeInferenceEngine : InferenceEngine {
 
     override val capabilities: RuntimeCapabilities by lazy {
         if (!NativeBindings.loaded) {
-            RuntimeCapabilities(false, emptySet(), "Native library could not be loaded")
+            val missing = CpuFeatures.missing
+            RuntimeCapabilities(
+                false,
+                emptySet(),
+                if (missing.isNotEmpty()) {
+                    "This CPU lacks required instructions (${missing.joinToString()}); ARMv8.2 dot-product is needed"
+                } else {
+                    "Native library could not be loaded"
+                },
+            )
         } else {
             runCatching {
                 val info = LaiJson.decodeFromString<NativeRuntimeInfo>(NativeBindings.runtimeInfo())

@@ -54,6 +54,13 @@ if(LAI_ENABLE_LLAMA_CPP)
     set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
     set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
     set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
+    # With GGML_NATIVE OFF and no explicit architecture, ggml-cpu was compiled for baseline
+    # armv8-a: the quantized dot-product kernels (Q4_K/Q8 vec_dot) then fell back to slow plain
+    # NEON paths, a major cause of slow prefill and decode on device. ARMv8.2 dot-product and
+    # FP16 arithmetic are present on every Snapdragon since the 845 (Cortex-A55/A75 and newer).
+    # NativeInferenceEngine refuses to load the library on CPUs without them instead of
+    # crashing with SIGILL. KleidiAI still selects i8mm/SME kernels at runtime where present.
+    set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
     set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
     set(GGML_VULKAN ON CACHE BOOL "" FORCE)
     # Adreno OpenCL track. ggml-opencl's CMakeLists does find_package(OpenCL REQUIRED) and
