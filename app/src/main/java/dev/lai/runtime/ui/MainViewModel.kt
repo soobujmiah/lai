@@ -618,12 +618,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         return s(id)
     }
-        runCatching { app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            .onFailure { error ->
-                LaiLog.w("LAI-app", "Language settings could not be opened: ${error.message}")
-                _state.update { it.copy(notice = s(R.string.notice_language_unavailable)) }
-            }
-    }
+
     fun setDeveloperMode(enabled: Boolean) {
         LaiLog.i("LAI-app", "Developer mode enabled=$enabled")
         _state.update { it.copy(developerMode = enabled) }
