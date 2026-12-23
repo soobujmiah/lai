@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <mutex>
 #include <streambuf>
@@ -31,24 +32,57 @@ constexpr const char* kSystemPrompt =
     "When the user writes in Bangla, reply in simple natural Bangla with short sentences. "
     "আপনি LAI। বাংলায় সহজ, ছোট বাক্যে উত্তর দিন।";
 
+// Generation never uses more than four compute threads (see worker_threads), so it is pinned to the
+// four fastest cores; the thermal governor may lower the thread count but never the core class.
+constexpr int kPinnedCores = 4;
+
 long long elapsed_us(Clock::time_point start, Clock::time_point end) {
     return std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
 }
 
-void pin_to_big_cores() {
+// Core selection. Snapdragon (and most big.LITTLE) kernels number CPUs from the slowest cluster
+// upwards: on SM8735 cpu0-1 are Cortex-A520, cpu7 is the Cortex-X4 prime core. The previous code
+// assumed the opposite: it pinned generation to cpu0-3 (the SLOWEST cores) and parked the thread on
+// cpu7 between replies. ggml creates its compute workers from the calling thread for each graph, so
+// they inherited that slow mask. Cores are now ranked by their reported maximum frequency.
+std::vector<int> fastest_cores(int count) {
+    const int total = std::max(1, static_cast<int>(std::thread::hardware_concurrency()));
+    std::vector<std::pair<long long, int>> ranked;
+    for (int cpu = 0; cpu < total; ++cpu) {
+        long long khz = 0;
+        std::ifstream input("/sys/devices/system/cpu/cpu" + std::to_string(cpu) + "/cpufreq/cpuinfo_max_freq");
+        if (input) input >> khz;
+        ranked.emplace_back(khz, cpu);
+    }
+    // Highest frequency first; on ties prefer the higher-numbered core (later clusters are bigger).
+    std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) {
+        return a.first != b.first ? a.first > b.first : a.second > b.second;
+    });
+    std::vector<int> cores;
+    for (int index = 0; index < std::min<int>(count, static_cast<int>(ranked.size())); ++index) {
+        cores.push_back(ranked[static_cast<size_t>(index)].second);
+    }
+    return cores;
+}
+
+void pin_to_fast_cores(int count) {
+    const std::vector<int> cores = fastest_cores(count);
+    if (cores.empty()) return;
     cpu_set_t mask; CPU_ZERO(&mask);
-    for (int c = 0; c < 4; ++c) CPU_SET(c, &mask);
+    for (const int core : cores) CPU_SET(core, &mask);
     if (sched_setaffinity(0, sizeof(mask), &mask) == 0) {
-        __android_log_print(ANDROID_LOG_INFO, kLogTag, "core: pinned to big cores 0-3");
+        std::string list;
+        for (const int core : cores) list += (list.empty() ? "" : ",") + std::to_string(core);
+        __android_log_print(ANDROID_LOG_INFO, kLogTag, "core: generation pinned to fastest cores %s", list.c_str());
     }
 }
-void pin_to_little_cores() {
+
+/** Gives the calling thread back to the Android scheduler (all cores) between replies. */
+void release_core_pinning() {
+    const int total = std::max(1, static_cast<int>(std::thread::hardware_concurrency()));
     cpu_set_t mask; CPU_ZERO(&mask);
-    CPU_SET(7, &mask); // single little core when idle — user requested
-    // Best-effort: if pinning fails we keep current affinity.
-    if (sched_setaffinity(0, sizeof(mask), &mask) == 0) {
-        __android_log_print(ANDROID_LOG_INFO, kLogTag, "core: pinned to little core 7 (idle)");
-    }
+    for (int cpu = 0; cpu < total; ++cpu) CPU_SET(cpu, &mask);
+    sched_setaffinity(0, sizeof(mask), &mask);
 }
 
 std::string normalized_role(const std::string& role) {
@@ -286,7 +320,7 @@ public:
         const auto total_start = Clock::now();
         // Adaptive cores: when idle the process stays on little cores (cool, efficient).
         // When user sends a message, burst to big cores for the whole generation, then return.
-        pin_to_big_cores();
+        pin_to_fast_cores(kPinnedCores);
         __android_log_print(
             ANDROID_LOG_INFO, kLogTag,
             "generate: lock acquired after %lld us", elapsed_us(lock_wait_start, total_start)
@@ -446,7 +480,7 @@ public:
             "generate: done, %d tokens in %lld us total",
             generated, elapsed_us(total_start, end)
         );
-        pin_to_little_cores();
+        release_core_pinning();
         return GenerationResult{
             static_cast<int>(prompt_tokens.size()),
             generated,
@@ -462,7 +496,7 @@ public:
             // what is actually cached. Next request pays a full prefill, which is always correct.
             llama_memory_clear(llama_get_memory(context_), true);
             kv_tokens_.clear();
-            pin_to_little_cores();
+            release_core_pinning();
             // Attach whatever ggml-vulkan last wrote to std::cerr (e.g. "Compute pipeline
             // creation failed for <pipeline>") so the failure names the offending shader in the
             // app error, LaiLog and the diagnostics export instead of a generic message.
@@ -474,7 +508,7 @@ public:
         } catch (...) {
             llama_memory_clear(llama_get_memory(context_), true);
             kv_tokens_.clear();
-            pin_to_little_cores();
+            release_core_pinning();
             throw;
         }
     }
@@ -657,7 +691,7 @@ std::unique_ptr<BackendSession> build_llama_session(
         }
         __android_log_print(ANDROID_LOG_INFO, kDiagTag, "build_llama_session: EXIT success");
         // Idle: keep process on little cores until user sends a message.
-        pin_to_little_cores();
+        release_core_pinning();
         return std::make_unique<LlamaSession>(model, context, static_cast<int>(worker_threads));
     }
 
