@@ -6,8 +6,8 @@ All notable changes are documented here. The project follows semantic versioning
 
 v1.1.0 work in progress (PR #61). Items below land with the v1.1.0 tag.
 
-- **compileSdk 37 migration:** all modules now compile against Android SDK 37
-  (targetSdk stays 36). This unblocks the dependencies deferred at v1.0.0:
+- **compileSdk 38 migration:** all modules now compile against Android SDK 38
+  (targetSdk stays 36; Compose 1.13 AAR metadata requires compileSdk 38). This unblocks the dependencies deferred at v1.0.0:
   OkHttp 5.5.1, androidx core-ktx 1.20.0, Compose BOM 2026.12.00.
 - **GPU qualification probes (issue #17, steps 1–3):** Developer mode gains an
   explicit "Run GPU qualification probes" action. It runs a diagnostic-only

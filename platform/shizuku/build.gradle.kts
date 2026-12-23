@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "dev.lai.runtime.platform.shizuku"
-    compileSdk = 37
+    compileSdk = 38
     defaultConfig {
         minSdk = 28
         consumerProguardFiles("consumer-rules.pro")

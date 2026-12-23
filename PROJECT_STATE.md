@@ -8,10 +8,10 @@
 In progress on branch `arena/f4c22e25-lai` (PR #61); tagged `v1.1.0` only after
 green CI. Build-verified in CI; **no new device evidence yet**.
 
-- **compileSdk 37** for all modules (targetSdk stays 36); deferred deps applied:
-  OkHttp 5.5.1, core-ktx 1.20.0, Compose BOM 2026.12.00. CI installs
-  `platforms;android-37` / `build-tools;37.0.0` (with a per-package diagnostic
-  fallback to build-tools 36.0.0 if 37.0.0 is unavailable in the sdkmanager view).
+- **compileSdk 38** for all modules (targetSdk stays 36; Compose 1.13 metadata requires 38); deferred deps applied:
+  OkHttp 5.5.1, core-ktx 1.20.0, Compose BOM 2026.12.00. CI installs the SDK 38 platform/build-tools with per-package
+  fallbacks; AGP auto-provisioning covers any package missing from this
+  sdkmanager's repository view.
 - **Issue #17 steps 1–3 implemented as diagnostic probes** (`gpu_probes.cpp`,
   Developer-mode action, dedicated `lai-gpu-probe` thread): KGSL open +
   read-only property ioctls; OpenCL `dlopen` enumeration + 4 KiB compute

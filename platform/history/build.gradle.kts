@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "dev.lai.runtime.platform.history"
-    compileSdk = 37
+    compileSdk = 38
     defaultConfig { minSdk = 28 }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
