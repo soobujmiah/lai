@@ -4,6 +4,33 @@ All notable changes are documented here. The project follows semantic versioning
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-23
+
+First consolidated, Git-tagged release. Full audit and per-PR disposition:
+`docs/audit/2026-12-23-v1-release-consolidation-audit.md`. The `[Unreleased]` sections
+below (2026-12-23 audit fixes, UI redesign, speed/theme second pass) are included in
+this release.
+
+- **PR/branch consolidation:** all 12 open PRs resolved — Dependabot bumps applied
+  together (AGP 9.5.3, Kotlin 2.4.21, kotlinx-serialization 1.12.0, OkHttp 5.5.1,
+  core-ktx 1.20.0, Compose BOM 2026.12.00, WorkManager 2.12.0, setup-java v6,
+  get-cmake 4.5.1); PR #39's remaining device-evidence docs cherry-picked (its CPU
+  device-pin + chat-template guard code was already on `main`); GGEN documents from
+  PRs #21/#22/#23 and branch `docs/ggen-lai-architecture` consolidated; PR #18 OpenCL
+  probe preserved diagnostic-only (not compiled/called — `clGetPlatformIDs()` hang
+  evidence); PR #16 handoff + warptile-clamp qualification result preserved
+  (its UI code was superseded by the PR #58 redesign).
+- **Rescued work:** the 7 post-#58 commits on `claude/lai-audit-improvements-bzo5uu`
+  that had no PR (native speed, CPU/GPU/NPU model tabs, typed device tools, theme
+  engine, one-tap language) are merged.
+- **Cleanup:** all stale remote branches deleted; zero open PRs after release.
+- **Versioning:** default `versionName` is now `1.0.0`; CI still derives release
+  `versionName`/`versionCode` from the tag/run number.
+- **Known limitations:** CPU-only backend (Vulkan/OpenCL unqualified on Adreno 825);
+  CPU reply correctness and OCR quality await owner device validation — see the
+  release notes. No stability claim beyond build verification is made.
+
+
 ### 2026-12-23 speed, processor tabs, theme engine and device tools (branch `claude/lai-audit-improvements-bzo5uu`)
 
 - **Speed:** generation runs on the fastest CPU cores (pinning was inverted); ggml-cpu uses dotprod and
