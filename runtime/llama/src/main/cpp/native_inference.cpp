@@ -293,8 +293,15 @@ Java_dev_lai_runtime_inference_NativeBindings_generate(
         // token; 8 tokens is far below human perception but removes most of the upcalls.
         int cancel_poll_counter = 0;
         bool cancel_latched = false;
+        // JNI rule: no further Java calls may be made while an exception is pending. Once the
+        // Kotlin callback throws, latch cancellation and never call back into Java again; the
+        // exception is cleared and reported once generation unwinds below.
         auto cancelled = [&]() {
             if (cancel_latched) return true;
+            if (env->ExceptionCheck()) {
+                cancel_latched = true;
+                return true;
+            }
             if ((cancel_poll_counter++ % kCancelPollInterval) != 0) return false;
             const jboolean result = env->CallBooleanMethod(callback, is_cancelled_method);
             if (env->ExceptionCheck() || result == JNI_TRUE) {
@@ -303,19 +310,31 @@ Java_dev_lai_runtime_inference_NativeBindings_generate(
             return cancel_latched;
         };
         auto emit = [&](std::string_view bytes) {
+            if (cancel_latched || env->ExceptionCheck()) {
+                cancel_latched = true;
+                return false;
+            }
             pending_utf8.append(bytes);
             const size_t complete = complete_utf8_prefix(pending_utf8);
             if (complete == 0) return !cancelled();
             const jstring text = to_jstring(env, std::string_view(pending_utf8).substr(0, complete));
+            if (text == nullptr) {
+                cancel_latched = true;
+                return false;
+            }
             env->CallVoidMethod(callback, on_token_method, text);
             env->DeleteLocalRef(text);
             pending_utf8.erase(0, complete);
-            return !env->ExceptionCheck() && !cancelled();
+            if (env->ExceptionCheck()) {
+                cancel_latched = true;
+                return false;
+            }
+            return !cancelled();
         };
 
 
         const lai::GenerationResult generated = session->generate(conversation, options, emit, cancelled);
-        if (!pending_utf8.empty() && !cancelled()) {
+        if (!pending_utf8.empty() && !env->ExceptionCheck() && !cancelled()) {
             const jstring text = to_jstring(env, pending_utf8);
             env->CallVoidMethod(callback, on_token_method, text);
             env->DeleteLocalRef(text);
@@ -335,10 +354,16 @@ Java_dev_lai_runtime_inference_NativeBindings_generate(
             generated.evaluated_prompt_tokens,
         };
         jlongArray result = env->NewLongArray(7);
+        if (result == nullptr) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            set_error("Could not allocate generation metrics");
+            return nullptr;
+        }
         env->SetLongArrayRegion(result, 0, 7, values);
         set_error("");
         return result;
     } catch (const std::exception& exception) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
         set_error(exception.what());
         return nullptr;
     }

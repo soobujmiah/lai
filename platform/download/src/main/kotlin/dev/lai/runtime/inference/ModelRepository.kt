@@ -12,7 +12,9 @@ import dev.lai.runtime.privacy.NetworkDecision
 import dev.lai.runtime.privacy.NetworkPurpose
 import dev.lai.runtime.privacy.NetworkRequest
 import dev.lai.runtime.workspace.ModelReclassificationPolicy
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 import okhttp3.OkHttpClient
@@ -21,10 +23,10 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
-import java.io.OutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
 
 class ModelRepository private constructor(
     context: Context,
@@ -61,7 +63,9 @@ class ModelRepository private constructor(
         spec: ModelSpec,
         onProgress: (DownloadProgress) -> Unit = {},
     ): Result<InstalledModel> = withContext(Dispatchers.IO) {
-        runCatching {
+        val job = coroutineContext[Job]
+        val stillWanted: () -> Boolean = { job?.isActive != false }
+        runCatchingCancellable {
             validateDownload(spec)
             modelDir.mkdirs()
             val partialFile = File(modelDir, "${spec.id}.gguf.part")
@@ -70,37 +74,14 @@ class ModelRepository private constructor(
                 check(partialFile.delete()) { "Could not remove an oversized model staging file" }
                 existingBytes = 0L
             }
-            ensureStorageAvailable(spec.expectedBytes?.minus(existingBytes)?.coerceAtLeast(0))
-            val request = Request.Builder()
-                .url(spec.url)
-                .header("User-Agent", "LAI-Android/0.4")
-                .apply { if (existingBytes > 0) header("Range", "bytes=$existingBytes-") }
-                .build()
-
-            client.newCall(request).execute().use { response ->
-                check(response.isSuccessful) { "Download failed with HTTP ${response.code}" }
-                reviewArtifactNetwork(response.request.url.toString(), requireNotNull(spec.sha256))
-                val append = existingBytes > 0 && response.code == 206
-                if (!append && partialFile.exists()) partialFile.delete()
-                val base = if (append) existingBytes else 0L
-                val transferLimit = transferLimit(spec.expectedBytes, base)
-                val responseBytes = response.body?.contentLength()?.takeIf { it >= 0 }
-                responseBytes?.let { length ->
-                    check(length <= transferLimit - base) {
-                        "Model response exceeds the allowed artifact size"
-                    }
-                }
-                val total = responseBytes?.plus(base) ?: spec.expectedBytes
-                response.body?.byteStream()?.use { input ->
-                    try {
-                        streamToPartial(input, partialFile, append, base, total, transferLimit, onProgress)
-                    } catch (error: StreamLimitExceededException) {
-                        partialFile.delete()
-                        throw error
-                    }
-                } ?: error("Server returned an empty body")
+            // A staging file that already has the full reviewed size is verified directly. Asking
+            // the server for bytes past the end only produces HTTP 416 on every retry, which used
+            // to leave a complete (or corrupt) download stuck forever.
+            val alreadyComplete = existingBytes > 0 && spec.expectedBytes == existingBytes
+            if (!alreadyComplete) {
+                ensureStorageAvailable(spec.expectedBytes?.minus(existingBytes)?.coerceAtLeast(0))
+                transfer(spec, partialFile, existingBytes, stillWanted, onProgress)
             }
-
             verifyAndActivate(
                 id = spec.id,
                 displayName = spec.displayName,
@@ -112,13 +93,68 @@ class ModelRepository private constructor(
         }
     }
 
+    private fun transfer(
+        spec: ModelSpec,
+        partialFile: File,
+        existingBytes: Long,
+        stillWanted: () -> Boolean,
+        onProgress: (DownloadProgress) -> Unit,
+    ) {
+        val request = Request.Builder()
+            .url(spec.url)
+            .header("User-Agent", "LAI-Android/0.4")
+            .apply { if (existingBytes > 0) header("Range", "bytes=$existingBytes-") }
+            .build()
+        val call = client.newCall(request)
+        call.execute().use { response ->
+            val decision = decideResume(
+                existingBytes = existingBytes,
+                responseCode = response.code,
+                contentRangeStart = parseContentRangeStart(response.header("Content-Range")),
+            )
+            if (decision == ResumeDecision.RESTART_STAGING) {
+                // The server ignored or mis-answered our Range request. Appending would splice
+                // unrelated bytes into the staging file; start over from byte zero next attempt.
+                partialFile.delete()
+                throw IOException("Server did not resume at byte $existingBytes; restarting download")
+            }
+            check(response.isSuccessful) { "Download failed with HTTP ${response.code}" }
+            reviewArtifactNetwork(response.request.url.toString(), requireNotNull(spec.sha256))
+            val append = decision == ResumeDecision.APPEND
+            if (!append && partialFile.exists()) partialFile.delete()
+            val base = if (append) existingBytes else 0L
+            val transferLimit = transferLimit(spec.expectedBytes, base)
+            val responseBytes = response.body?.contentLength()?.takeIf { it >= 0 }
+            responseBytes?.let { length ->
+                check(length <= transferLimit - base) {
+                    "Model response exceeds the allowed artifact size"
+                }
+            }
+            val total = responseBytes?.plus(base) ?: spec.expectedBytes
+            response.body?.byteStream()?.use { input ->
+                try {
+                    streamToPartial(input, partialFile, append, base, total, transferLimit, stillWanted, onProgress)
+                } catch (error: StreamLimitExceededException) {
+                    partialFile.delete()
+                    throw error
+                } catch (error: CancellationException) {
+                    // Pause/cancel: stop the socket now instead of letting an orphaned thread keep
+                    // appending to a staging file that a new attempt may also be writing.
+                    call.cancel()
+                    throw error
+                }
+            } ?: error("Server returned an empty body")
+        }
+    }
+
     suspend fun importModel(
         spec: ModelImportSpec,
         contentResolver: ContentResolver,
         uri: Uri,
         onProgress: (DownloadProgress) -> Unit = {},
     ): Result<InstalledModel> = withContext(Dispatchers.IO) {
-        runCatching {
+        val job = coroutineContext[Job]
+        runCatchingCancellable {
             validateIdentity(spec.id, spec.displayName, spec.sha256)
             validateExpectedBytes(spec.expectedBytes)
             modelDir.mkdirs()
@@ -140,6 +176,7 @@ class ModelRepository private constructor(
                         base = 0,
                         total = total,
                         maxTotalBytes = limit,
+                        stillWanted = { job?.isActive != false },
                         onProgress = onProgress,
                     )
                 } catch (error: StreamLimitExceededException) {
@@ -258,6 +295,7 @@ class ModelRepository private constructor(
         base: Long,
         total: Long?,
         maxTotalBytes: Long,
+        stillWanted: () -> Boolean,
         onProgress: (DownloadProgress) -> Unit,
     ) {
         FileOutputStream(partialFile, append).buffered().use { output ->
@@ -266,6 +304,7 @@ class ModelRepository private constructor(
                 output = output,
                 base = base,
                 maxTotalBytes = maxTotalBytes,
+                stillWanted = stillWanted,
             ) { transferred ->
                 onProgress(DownloadProgress(transferred, total))
             }
@@ -281,20 +320,25 @@ class ModelRepository private constructor(
         partialFile: File,
         sourceLabel: String,
     ): InstalledModel {
+        // Any integrity failure discards the staging file. Keeping it made every retry resume onto
+        // the same corrupt bytes, so the download could never succeed again.
+        fun reject(message: String): Nothing {
+            partialFile.delete()
+            throw IllegalStateException(message)
+        }
         val digest = sha256(partialFile)
-        check(digest == expectedSha256.lowercase()) { "SHA-256 mismatch; staged file was not activated" }
+        if (digest != expectedSha256.lowercase()) reject("SHA-256 mismatch; staged file was not activated")
         expectedBytes?.let { expected ->
-            check(partialFile.length() == expected) {
-                "Artifact size mismatch: expected $expected, received ${partialFile.length()}"
+            if (partialFile.length() != expected) {
+                reject("Artifact size mismatch: expected $expected, received ${partialFile.length()}")
             }
         }
-        check(partialFile.length() > 4) { "Selected model is empty" }
-        FileInputStream(partialFile).use { stream ->
+        if (partialFile.length() <= 4) reject("Selected model is empty")
+        val magicOk = FileInputStream(partialFile).use { stream ->
             val magic = ByteArray(4)
-            check(stream.read(magic) == 4 && magic.contentEquals("GGUF".encodeToByteArray())) {
-                "Selected file is not a GGUF model"
-            }
+            stream.read(magic) == 4 && magic.contentEquals("GGUF".encodeToByteArray())
         }
+        if (!magicOk) reject("Selected file is not a GGUF model")
         val finalFile = File(modelDir, "$id.gguf")
         if (finalFile.exists()) check(finalFile.delete()) { "Could not replace existing model" }
         check(partialFile.renameTo(finalFile)) { "Could not atomically activate model file" }
@@ -384,43 +428,4 @@ class ModelRepository private constructor(
         private val ID = Regex("^[a-z0-9][a-z0-9._-]{1,63}$")
         private val SHA256 = Regex("^[a-fA-F0-9]{64}$")
     }
-}
-
-internal class StreamLimitExceededException(message: String) : IOException(message)
-
-/**
- * Copies an untrusted stream without ever writing beyond [maxTotalBytes]. The bound is checked
- * before each write, so a missing or deceptive length cannot consume the device storage reserve.
- */
-internal fun copyBounded(
-    input: InputStream,
-    output: OutputStream,
-    base: Long,
-    maxTotalBytes: Long,
-    progressStepBytes: Long = 512L * 1024L,
-    onProgress: (Long) -> Unit = {},
-): Long {
-    require(base >= 0L) { "Base byte count must not be negative" }
-    require(maxTotalBytes >= base) { "Transfer limit must include existing bytes" }
-    require(progressStepBytes > 0L) { "Progress step must be positive" }
-
-    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-    var transferred = base
-    var lastReport = base
-    while (true) {
-        val read = input.read(buffer)
-        if (read < 0) break
-        if (read == 0) continue
-        if (read.toLong() > maxTotalBytes - transferred) {
-            throw StreamLimitExceededException("Model stream exceeded the $maxTotalBytes-byte transfer limit")
-        }
-        output.write(buffer, 0, read)
-        transferred += read
-        if (transferred - lastReport >= progressStepBytes) {
-            onProgress(transferred)
-            lastReport = transferred
-        }
-    }
-    onProgress(transferred)
-    return transferred
 }
