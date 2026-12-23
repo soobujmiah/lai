@@ -145,14 +145,20 @@ jobs:
         shell: bash
         run: |
           yes | sdkmanager --licenses >/dev/null || true
-          # Diagnostic (SDK-37 migration): surface which platform/build-tools
+          # Surface which platform/build-tools packages this sdkmanager can see,
           # packages this sdkmanager can see, then install each separately so
           # a missing package is identifiable from annotations alone.
           sdkmanager --list 2>/dev/null | grep -E 'platforms;android-3[5-9] |build-tools;3[5-9]\.' | head -n 25 | while IFS= read -r line; do echo "::notice::${line}"; done || true
-          yes | sdkmanager "platforms;android-${ANDROID_API}" \
-            || yes | sdkmanager --channel=3 "platforms;android-${ANDROID_API}" \
+          # NOTE: do not pipe `yes |` into these installs: the default bash shell
+          # runs with pipefail, so yes dying on SIGPIPE would mask sdkmanager's
+          # own exit status (this broke run 51452067946).
+          sdkmanager "platforms;android-${ANDROID_API}" \
+            || sdkmanager --channel=3 "platforms;android-${ANDROID_API}" \
             || echo "::warning::platforms;android-${ANDROID_API} not in sdkmanager repository (AGP auto-provisioning expected to cover compileSdk)"
-          yes | sdkmanager "build-tools;${ANDROID_BUILD_TOOLS}" || { echo "::warning::build-tools;${ANDROID_BUILD_TOOLS} unavailable - falling back to 37.0.0"; yes | sdkmanager "build-tools;37.0.0" || yes | sdkmanager "build-tools;36.0.0"; }
+          sdkmanager "build-tools;${ANDROID_BUILD_TOOLS}" \
+            || sdkmanager "build-tools;37.0.0" \
+            || sdkmanager "build-tools;36.0.0" \
+            || echo "::warning::no build-tools installed by sdkmanager (AGP auto-provisioning expected)"
           sdkmanager "ndk;${ANDROID_NDK}" "cmake;${CMAKE_VERSION}"
 
       # No Gradle wrapper JAR is committed: this action obtains Gradle only on CI.
