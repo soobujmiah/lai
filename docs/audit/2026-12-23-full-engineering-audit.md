@@ -141,7 +141,7 @@ is the archived tail hash (chain continuity), verify the newest segment fully an
 by tail hash. Acceptance: >4,000 events keep working; tampering in the active segment is still
 detected. Tests: JVM ledger tests for rotation and cross-segment continuity.
 
-**P1-8 Long downloads without foreground execution — IMPLEMENTED (build verification pending; device
+**P1-8 Long downloads without foreground execution — IMPLEMENTED (CI PASS; device
 validation INCONCLUSIVE).** The worker now calls `setForeground` (falls back to ordinary background work
 if Android refuses), declares the `dataSync` service type, and the Models screen asks for notification
 permission on Android 13+ before a download (refusal only hides the notification). Original plan: `setForeground` with a
@@ -155,15 +155,15 @@ download completes without restarts while the app is closed. Device validation r
 ### P2
 - **P2-10** Split `MainViewModel` into chat, model, assist and diagnostics controllers behind the same
   `MainUiState` (no behaviour change; unit tests per controller).
-- **P2-11 — FIXED (build verification pending).** `ModelRepository.readRegistry()` returned an empty
+- **P2-11 — FIXED (CI PASS, run 51348265546).** `ModelRepository.readRegistry()` returned an empty
   list on a corrupt registry and `writeRegistry()` deleted the file before renaming, hiding installed
   models after a crash. Now: fsync'd temp file, atomic rename, last-good backup used on read failure.
 - **P2-12** No Android instrumentation/UI tests; add Compose UI tests for the four screens and the
   approval dialog (run in CI on an emulator when available).
-- **P2-13 — FIXED (`g++ -fsyntax-only`, CI pending).** `g_last_error` is now `thread_local`; Kotlin
+- **P2-13 — FIXED (CI PASS).** `g_last_error` is now `thread_local`; Kotlin
   reads it on the same thread immediately after the failing call.
 - **P2-14** Prefill batch size: benchmark 32/64/128 on the Snapdragon 8s Gen 4 (INCONCLUSIVE).
-- **P2-15 — FIXED (CI pending).** Native generation runs on a dedicated `lai-generate` thread
+- **P2-15 — FIXED (CI PASS).** Native generation runs on a dedicated `lai-generate` thread
   instead of occupying a shared `Dispatchers.Default` worker for the whole reply.
 - **P2-16** Emit a CycloneDX/SPDX SBOM in CI next to the existing dependency listing.
 - **P2-17** Add zero-test modules to the coverage ratchet: `platform:accessibility` (selector
@@ -209,6 +209,8 @@ dark/light themes, TalkBack labels on navigation and icon buttons.
 | Native `native_inference.cpp` syntax check (`g++ -fsyntax-only` with JDK JNI headers) | PASS |
 | CI run 51341888257 (P0/P1 fixes): policy, Kotlin/C++/APK, unit tests, lint, debug APK | PASS |
 | CI run 51344375289 (UI redesign): policy, Kotlin/C++/APK, unit tests, lint, debug + release APK | PASS |
+| CI run 51345762564 (foreground downloads): full pipeline incl. release APK | PASS |
+| CI run 51348265546 (head `5c76fb2`: registry backup, thread-local native error, generation thread): tests, lint, debug + release APK (`lai-release-471`, `lai-debug-471`) | PASS |
 | Any physical-device measurement (speed, memory, thermal, battery, offline) | INCONCLUSIVE — no device access |
 
 ## 6. Release readiness (Phase 5)
