@@ -5,8 +5,9 @@
 
 ## 2026-12-23 v1.1.0 (PR #61): SDK 37, GPU probes, P2-17 tests, SBOM
 
-In progress on branch `arena/f4c22e25-lai` (PR #61); tagged `v1.1.0` only after
-green CI. Build-verified in CI; **no new device evidence yet**.
+Merged via PR #61 (merge `ed77ce5`); `v1.1.0` tagged and released after green
+CI on PR, `main` push, and tag. Build-verified in CI; **no new device evidence
+yet** — the probes below have not been run on a phone.
 
 - **compileSdk 37** for all modules (targetSdk stays 36; Compose 1.13.1 metadata
   declares 38, but no android-38 platform exists yet, so the BOM is pinned
@@ -22,8 +23,10 @@ green CI. Build-verified in CI; **no new device evidence yet**.
   most SUPPORTED for the probe path, never a backend claim. Runbook:
   `docs/device-results/2026-12-23-gpu-qualification-probes.md`. A separate
   GPU-enabled qualification build (`enable_opencl=true`,
-  `validated_accelerators=llama-vulkan,llama-opencl`) is dispatched from CI for
-  owner-device testing; it is **experimental, not device-validated**.
+  `validated_accelerators=llama-vulkan,llama-opencl`): automated dispatch
+  failed 2026-12-23 with HTTP 403 (release token lacks `actions:write`), so
+  the owner starts it manually from the Actions tab (steps in the runbook).
+  It is **experimental, not device-validated**.
 - **P2-17 tests done:** `ShellResultJson` codec tests (shizuku), pure
   `SnapshotBuilder` extraction + tests (accessibility), `ToolArguments` +
   `ThermalStatusNames` extractions + tests (orchestrator); CI runs all three
