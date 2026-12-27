@@ -591,14 +591,14 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Download release APK artifact
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: lai-release-${{ github.run_number }}
           path: release-assets
 
       - name: Download release R8 mapping (best effort)
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: lai-release-mapping-${{ github.run_number }}
           path: release-assets/mapping
